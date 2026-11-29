@@ -1782,6 +1782,29 @@ to 22 December whatever this release does: with 49 calls each weighs two
 points, and it takes more than 140 calls without an error to pass under 5%
 before then.
 
+**Probed before release** (cycle c9, 2026-11-28: Sonnet 5.5, the 29 probes
+twice in each half, on a local build). 151 calls to the connector, no tool
+error, and no `tool_error` line in the server's log. The one error the battery
+had ever drawn (c1, twice: `g6e.12xlarge` asked in the europe catalogue, which
+does not list it) is now the answer with the API side; the model then listed
+the GPU instances, asked again in us-east and gave the break-even with the
+throughput it requires. JSON half with the instructions: 56 of 58, the misses
+L03 twice, as on 0.14.3 (c8). Text half without the instructions: 47 of 58.
+The eleven misses are runs that never called the connector: the model loaded
+web search alone, from the tool names, before it had read a description or an
+answer (L03, L05, L02, W01 and W02 twice each; N04 once, answered with no tool
+at all). L03 missed the same way on 0.14.3 in both halves, L05 once in two on
+0.14.2 (c7) and twice in two on claude.ai (c7-manual). L02, W01, W02 and N04
+had not been run in this half before: a first measurement there, not a
+comparison. With the instructions the same four pass 8 of 8, and the
+instructions are all that differs before a first call: a short price question
+reaches the connector where the host hands its model the instructions, and
+goes to the web where it does not. Nothing 0.15.0 changes is on that path. A
+fix would be in the tool names or descriptions, so it belongs to the grouped
+definition release. Not covered: no probe asks about a model the catalogue
+does not hold, the path that changes most; the replay and `tool-calls.test.ts`
+hold what the server returns there, not what a model does with it.
+
 ### Use Case Profiles (for cost estimation)
 - supportTicket, knowledgeQA, meetingSummary, marketingContent
 - codingTask, invoiceProcessing, callSummary, agentWorkflow
