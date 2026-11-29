@@ -381,6 +381,26 @@ with an answer, in three tools. One pass after 0.14.3 covers all of them: it
 was held back until then on purpose, so that the capture the reviewers read
 holds no such clause.
 
+Where it stands on 2026-11-29: the owner sent the first email below on
+2026-11-22. 0.15.0, released on 2026-11-29, changes no tool definition: its
+`tools/list` is byte-identical to 0.14.3's and `lib/server-instructions.ts`
+is unchanged. A capture of 0.14.3 or later therefore holds what 0.15.0
+serves, and an older one is no staler than it was. What 0.15.0 changes is what
+a call gets back, what the server logs, and one sentence of the first email:
+"Every tool now refuses an argument it does not declare" is narrower since.
+The second email below reports it. No field of the listing needs an edit, so
+the email is the pass.
+
+The portal was not read that day. The listing belongs to the OptimNow
+organisation; a session signed in to another organisation of the same account
+gets "That submission wasn't found in this organization", and the page's own
+read is refused there. So whether the capture of November 19 has been
+replaced is not recorded here: read the Tools tab from the OptimNow
+organisation before the next pass. Since step 2 was written, claude.ai has
+moved connectors under "Plugins" ("Connectors have moved to Plugins", at
+Settings, Connectors); where **Refresh tools list** sits there has not been
+read.
+
 ### The pass of 2026-11-22, and what the portal did with it
 
 Made the evening 0.14.3 was deployed (production checked first: version,
@@ -422,9 +442,9 @@ email is the pass.
 
 ### The email to mcp-review@anthropic.com, after the pass of 2026-11-22
 
-To be sent by the owner, from the address the listing's correspondence uses.
-Subject: "AI Economics (optimnow-ai-economics): server changes since the
-November 19 capture, and a capture to refresh".
+Sent by the owner on 2026-11-22, from the address the listing's
+correspondence uses. Subject: "AI Economics (optimnow-ai-economics): server
+changes since the November 19 capture, and a capture to refresh".
 
 ```text
 Hello,
@@ -474,6 +494,76 @@ The server changes since that capture, release by release:
   do with an answer, are reworded as statements: in the descriptions of
   compare-model-hosts and track-llm-price-changes, and in one parameter of
   compare-llm-models. No schema, argument or output changes.
+
+The tools remain read-only, take no account and call one host, which OptimNow
+owns. Happy to adjust anything.
+
+<the owner's name>, OptimNow
+```
+
+### The email to mcp-review@anthropic.com, after 0.15.0 (2026-11-29)
+
+To be sent by the owner, from the same address. Subject: "AI Economics
+(optimnow-ai-economics): version 0.15.0, no tool definition changed".
+
+```text
+Hello,
+
+This follows my email of November 22, 2026 about AI Economics
+(claude.ai/directory/optimnow-ai-economics, server
+https://optimtoken-mcp.optimnow.io/mcp), which reported releases 0.11.2 to
+0.14.3. The server has served 0.15.0 since November 29, and I am reporting
+what changed, as the directory policy asks.
+
+No tool definition changed. The eight tools keep their names, descriptions,
+input and output schemas and annotations: the tools/list of 0.15.0 is
+byte-identical to that of 0.14.3, and the server instructions are unchanged.
+A capture taken of 0.14.3 or later still shows what the server serves. An
+older one does not: if the capture dated November 19 is still the one you
+hold, my request of November 22 to refresh it stands.
+
+Why this release. On November 26 the listing's Usage tab showed a tool error
+rate of 14.3% over 30 days (7 of 49 calls). I replayed 137 calls against the
+server. Every error was an input the server refused, and most were calls a
+model plausibly sends: the name of a retired model, "Europe" for "europe", an
+argument under the name another of our tools uses for it.
+
+What changed in how the server answers a call:
+
+- A model the catalogue does not hold is now an answer and no longer an
+  error. The answer says that nothing matched, lists up to three close names
+  and prices none of them in its place. The same goes for a cloud instance
+  the catalogue does not hold: the break-even answers with the API side and
+  says why no break-even follows.
+- An argument is read before it is validated, when it has one meaning: an
+  option of a closed list in another case or in the plural, a provider's
+  region code for its region group, a number or a list sent as text, an empty
+  value for an optional argument, a limit above the highest allowed.
+- One sentence of my November 22 email needs correcting. I wrote that every
+  tool refuses an argument it does not declare. Since 0.15.0, an undeclared
+  argument that is a declared one under another name (modelName for model) is
+  read as that argument, and one that cannot change the answer is dropped.
+  Any other is still refused, with a sentence saying what the tool takes. The
+  published input schemas did not change: they still declare no additional
+  properties.
+- A model is also found by its API identifier (claude-sonnet-5-5), and a
+  cloud provider by any of its names (Amazon for AWS).
+- What a tool cannot do is still an error: a volume that is not a preset, a
+  filter the tool does not have, arguments that contradict each other, a
+  price archive that cannot be read.
+
+One change to what the server records. Each tool error now writes one log
+line: the tool's name, one of eight error categories and the names of the
+refused arguments. It holds no argument value, no model name, no header and
+no address. A call that succeeds writes no line about the call; the log
+otherwise holds the server's own events, such as a start or a failed read of
+our price site.
+
+After the release, the same 137 calls gave no error on the 107 that are
+well-formed or plausible, and the 30 others are still refused. On claude.ai
+the same day, twelve chats made 37 tool calls with no tool error. The 30-day
+rate on the Usage tab keeps the seven errors of November 20 to 22 until they
+leave the window.
 
 The tools remain read-only, take no account and call one host, which OptimNow
 owns. Happy to adjust anything.
