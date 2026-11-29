@@ -1805,6 +1805,67 @@ definition release. Not covered: no probe asks about a model the catalogue
 does not hold, the path that changes most; the replay and `tool-calls.test.ts`
 hold what the server returns there, not what a model does with it.
 
+**The manual pass after release** (cycle c10-manual, 2026-11-29, on claude.ai
+with production 0.15.0: Sonnet 5.5 at medium effort, one fresh chat per
+question, six questions each asked twice, the second time at the owner's
+request). Five were written for the path the battery does not cover: a retired
+model named beside two listed ones (GPT-4 Turbo), a retired model costed
+(Claude 3.5 Sonnet), the price history of that model, the break-even on
+`g6e.12xlarge` in Europe asked in French, and the prices that changed "over
+the last 30 days". The sixth is the demo question. 12 runs of 12 called the
+connector, 37 tool calls in all, and 12 of 12 pass. The server's log holds no
+`tool_error` line for either run.
+
+- A model the catalogue does not hold is said to be absent. Its price is
+  given as the model's own knowledge, never as another model's, and its
+  history as "there is no price history", not as "never changed". In one run
+  the model asked `estimate-llm-cost` for GPT-4 Turbo by name, a call that
+  returned an error before this release; the step the chat showed next was
+  "Noting the price came from memory, not the catalogue".
+- The break-even read "No fleet was priced", looked for the instance in the
+  europe catalogue, took an hourly rate from the web and named where it came
+  from, ran the tool again with that rate, and gave the throughput each
+  break-even requires. Both runs also gave a guess of what the machine can
+  sustain, labelled as a guess.
+- The 30-day question said the 7-day window in its first sentence both times
+  and kept host switches apart from repricings. The model sent no duration, so
+  the refusal of `days` was not exercised.
+- All twelve answers name OptimToken and the date of the prices.
+
+Three things the pass showed and this release does not fix, each checked on
+production afterwards:
+
+- **The break-even's miss does not say where the instance is priced.** "No
+  instance named g6e.12xlarge at AWS in the europe catalogue" is true, and
+  us-east lists it. One answer did not say the europe catalogue lacks it; the
+  other wrote that the catalogue holds no g6e at all. That is the reservation
+  on both runs of the question.
+- **A close name carries no retirement notice.** The miss on Claude 3.5
+  Sonnet lists Claude Sonnet 4.5 among the close names with no tag, the day
+  before its shutdown, and one answer called it a current option (decision 9c
+  has the notice in every text).
+- **The standard rate behind a promotional price is in one tool.**
+  `compare-model-hosts` prints "−50% off $4 / $20" for Gemini 4 Argon; the
+  side-by-side and the estimate do not, and two answers said they had no
+  standard rate. No tool has the date a promotion ends: one run took it from
+  the web.
+
+The first two are text. The third adds a figure, so a field (decision 1b), so
+it belongs to the grouped definition release.
+
+The host that day, for the next manual pass: claude.ai lists connectors under
+"Plugins", and a connector is installed per organisation (the owner's personal
+organisation did not have this one, the listing belongs to OptimNow's; it was
+added from the directory that morning). The composer has no web-search switch
+and ran in "Auto": no approval card for any tool. Memory was on. Web search
+was used in four runs of twelve, each time for something the connector does
+not hold: an instance's rate in Europe twice, the rest of the 30 days, the end
+of a promotion. In both French answers claude.ai rendered as a formula a
+sentence holding two "$" written after their figures. One `unknown-tool` line
+was logged ten minutes before the first run, 24 seconds after a machine start:
+a client asked for a tool that does not exist, and the line cannot say which
+client (it holds no name, by design).
+
 ### Use Case Profiles (for cost estimation)
 - supportTicket, knowledgeQA, meetingSummary, marketingContent
 - codingTask, invoiceProcessing, callSummary, agentWorkflow
