@@ -96,8 +96,10 @@ import {
   PRICING_REGIONS,
   DEFAULT_PRICING_REGION,
   computeProviderNamed,
+  describeDefaultRegionLookup,
   fetchComputeInstances,
   incompleteCatalogueCaveat,
+  lookUpInDefaultRegion,
 } from "./lib/compute-pricing.js";
 import type { ComputeProvenance, PricingRegion } from "./lib/compute-pricing.js";
 import { deprecationLegend, deprecationTag, describeDeprecation, retiredThatWouldHaveRanked } from "./lib/deprecation.js";
@@ -956,19 +958,43 @@ function resolveNames(
   return { selected, resolution };
 }
 
+/**
+ * The maker's retirement notice of a model that is named outside its row: a
+ * close name of a lookup that found nothing, or another match of a name that
+ * hit several. Returns each label ("Provider Model") with its tag after it.
+ *
+ * A row carries its tag wherever it is printed (decision 9c), and these names
+ * are printed without their row. On 2026-11-29, the day before its maker shut
+ * it down, a miss on "Claude 3.5 Sonnet" listed Claude Sonnet 4.5 among the
+ * close names with nothing beside it, and the answer on claude.ai offered it
+ * as a current option. The names in `resolution[].alternatives` stay bare:
+ * each is a catalogue name, as a retry takes it.
+ */
+function withRetirementTags(models: readonly LLMModel[]): (labels: readonly string[]) => string[] {
+  let tags: Map<string, string> | undefined;
+  return labels => {
+    if (!tags) {
+      tags = new Map();
+      for (const m of models) if (m.deprecation) tags.set(`${m.provider} ${m.model}`, deprecationTag(m));
+    }
+    return labels.map(label => label + (tags!.get(label) ?? ""));
+  };
+}
+
 /** One sentence per requested name. `slot` is what a matched name earns in the
- *  tool's answer (a "column", an "entry"), so a miss can say it earned none. */
-function describeResolution(r: ResolutionEntry, slot: string): string {
+ *  tool's answer (a "column", an "entry"), so a miss can say it earned none.
+ *  `tagged` adds the retirement notice of each name the sentence lists. */
+function describeResolution(r: ResolutionEntry, slot: string, tagged: (labels: readonly string[]) => string[]): string {
   switch (r.status) {
     case "not-found":
       return `"${r.query}" matched no model — no ${slot} for it.` +
-        (r.alternatives.length > 0 ? ` Close names in the catalogue: ${r.alternatives.join(", ")}.` : "");
+        (r.alternatives.length > 0 ? ` Close names in the catalogue: ${tagged(r.alternatives).join(", ")}.` : "");
     case "duplicate": return `"${r.query}" resolved to ${r.resolved}, already selected by an earlier name — no extra ${slot}.`;
     case "ambiguous": {
       const undisclosed = r.totalMatches - 1 - r.alternatives.length;
       return `"${r.query}" matched ${r.totalMatches} models; used ${r.resolved}` +
         (r.alternatives.length > 0
-          ? ` (also matched: ${r.alternatives.join(", ")}${undisclosed > 0 ? `, and ${undisclosed} more` : ""})`
+          ? ` (also matched: ${tagged(r.alternatives).join(", ")}${undisclosed > 0 ? `, and ${undisclosed} more` : ""})`
           : "") + ".";
     }
     default: return `"${r.query}" → ${r.resolved}.`;
@@ -1350,7 +1376,7 @@ tool(
           const message =
             `No model in the catalogue of ${allModels.length} matches "${modelName}", so no cost was estimated.` +
             (close.length > 0
-              ? ` Closest names in the catalogue: ${close.join(", ")}. None of them was costed in its place.`
+              ? ` Closest names in the catalogue: ${withRetirementTags(allModels)(close).join(", ")}. None of them was costed in its place.`
               : ` No name in the catalogue is close to it.`);
           return nothingFound(message, { ...emptyOutput, source, eloAsOf, dataAsOf, provenance });
         }
@@ -1559,7 +1585,8 @@ tool(
       }
 
       const { selected, resolution } = resolveNames(allModels, requested);
-      const describe = (r: ResolutionEntry): string => describeResolution(r, "column");
+      const tagged = withRetirementTags(allModels);
+      const describe = (r: ResolutionEntry): string => describeResolution(r, "column", tagged);
 
       // No name resolved: there is nothing to cost, and saying so with the
       // close names is the answer. One name resolved: its column is costed and
@@ -2223,7 +2250,8 @@ tool(
       }
 
       const { selected, resolution } = resolveNames(allModels, requested);
-      const describe = (r: ResolutionEntry): string => describeResolution(r, "entry");
+      const tagged = withRetirementTags(allModels);
+      const describe = (r: ResolutionEntry): string => describeResolution(r, "entry", tagged);
 
       if (selected.length === 0) {
         const message =
@@ -2639,7 +2667,8 @@ tool(
       }
 
       const { selected, resolution } = resolveNames(allModels, [modelName]);
-      const describe = (r: ResolutionEntry): string => describeResolution(r, "estimate");
+      const tagged = withRetirementTags(allModels);
+      const describe = (r: ResolutionEntry): string => describeResolution(r, "estimate", tagged);
 
       if (selected.length === 0) {
         const message =
@@ -2785,11 +2814,20 @@ tool(
             .filter(inst => inst.instanceType.toLowerCase().includes(wanted) || wanted.includes(inst.instanceType.toLowerCase()))
             .slice(0, 5)
             .map(inst => `${inst.provider} ${inst.instanceType}`);
+          // A region reads each provider in one place, so a name missing here
+          // can be priced in the default region: one more catalogue, held
+          // anyway, says so. Not on the snapshot, which has no regions, and
+          // not when the name exists here at another provider.
+          const elsewhere =
+            computeProvenance.tier === 1 && computeProvenance.region !== DEFAULT_PRICING_REGION && named.length === 0
+              ? describeDefaultRegionLookup(await lookUpInDefaultRegion(instanceType), computeProvenance, wantedProvider)
+              : "";
           fleetError =
             `No instance named "${instanceType}"` + (wantedProvider ? ` at ${wantedProvider}` : "") +
             ` in the ${computeProvenance.region} catalogue (${catalogue.length} Linux instances).` +
             (named.length > 0 ? ` It exists at ${[...new Set(named.map(inst => inst.provider))].join(", ")}.` : "") +
             (near.length > 0 ? ` Close names: ${near.join(", ")}.` : "") +
+            elsewhere +
             ` Instance names are matched exactly; list candidates with compare-compute-pricing ` +
             `(category "GPU / Accelerated"), or pass hourlyRate for hardware the catalogue does not carry.` +
             (computeProvenance.tier === 2 && computeProvenance.catalogueIsSubset
@@ -3265,7 +3303,8 @@ tool(
       }
 
       const { selected, resolution } = resolveNames(catalogue.models, requested);
-      const describe = (r: ResolutionEntry): string => describeResolution(r, "history");
+      const tagged = withRetirementTags(catalogue.models);
+      const describe = (r: ResolutionEntry): string => describeResolution(r, "history", tagged);
 
       if (selected.length === 0) {
         const message =

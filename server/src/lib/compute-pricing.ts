@@ -50,7 +50,7 @@ import {
   OPTIMTOKEN_BASE_URL,
 } from "./optimtoken-api.js";
 import { noteSiteSchema } from "./site-schema.js";
-import { isSiteLabel } from "./site-text.js";
+import { isSiteLabel, siteLabel } from "./site-text.js";
 
 /** Regions the site's `?region=` parameter accepts. */
 export const PRICING_REGIONS = ["us-east", "us-west", "europe", "asia-pacific"] as const;
@@ -550,6 +550,123 @@ export function incompleteCatalogueCaveat(provenance: ComputeProvenance, provide
     `${listNames(names)} could not be read live and ${names.length === 1 ? "is" : "are"} served from a small ` +
     `static sample, so "no match" does not mean no such instance exists.`
   );
+}
+
+/**
+ * How long a miss in another region waits for the default region's catalogue.
+ *
+ * Production warms that catalogue as it starts and keeps it for an hour, so
+ * the wait is nearly always nothing. Measured against the site on 2026-11-30
+ * from a cold process: us-east in 0.3 s (an edge hit, the region every default
+ * call asks for), us-west in 11.6 s, europe in 7.6 s, asia-pacific in 9.8 s
+ * (each a rebuild upstream). Past the budget the answer goes out saying the
+ * catalogue was not read; the read finishes behind it and serves the next call.
+ */
+export const DEFAULT_REGION_LOOKUP_MS = 3_000;
+
+/** What the default region's catalogue says of an instance name another
+ *  region's catalogue does not hold. */
+export interface DefaultRegionLookup {
+  region: PricingRegion;
+  /**
+   * `read`: the live catalogue, every provider answered. `incomplete`: live,
+   * with a provider the site could not read. `unread`: not read within the
+   * budget, or only the snapshot was at hand, which has no region dimension.
+   */
+  state: "read" | "incomplete" | "unread";
+  /** The Linux rows of that name, one per provider. Empty when none, or unread. */
+  listed: { provider: string; instanceType: string }[];
+}
+
+/**
+ * Look an instance name up in the default region's catalogue, for a miss in
+ * another region.
+ *
+ * A region is one of four groups, and each provider is read in ONE place of
+ * it: under europe, AWS is Ireland. On 2026-11-29 two answers on claude.ai
+ * took `No instance named "g6e.12xlarge" in the europe catalogue` for more
+ * than it says: one priced the instance from the web, the other wrote that the
+ * catalogue holds no g6e at all, when us-east lists eight.
+ *
+ * Only the default region is read, not the two others: it is the one catalogue
+ * this server holds anyway, and a miss that started three rebuilds upstream
+ * would cost the site what the comment on the cold path of
+ * `fetchComputeInstances` measures, for a sentence.
+ */
+export async function lookUpInDefaultRegion(
+  instanceType: string,
+  budgetMs: number = DEFAULT_REGION_LOOKUP_MS,
+): Promise<DefaultRegionLookup> {
+  const region = DEFAULT_PRICING_REGION;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>(resolve => {
+    timer = setTimeout(() => resolve(null), budgetMs);
+  });
+  // Never rejects: a failed read comes back as the snapshot, tier 2.
+  const result = await Promise.race([fetchComputeInstances(region), late]);
+  clearTimeout(timer);
+
+  if (result === null || result.provenance.tier !== 1) return { region, state: "unread", listed: [] };
+
+  const wanted = instanceType.trim().toLowerCase();
+  const seen = new Set<string>();
+  const listed: DefaultRegionLookup["listed"] = [];
+  for (const inst of result.instances) {
+    if (inst.os !== PRICING_OS || inst.instanceType.toLowerCase() !== wanted || seen.has(inst.provider)) continue;
+    seen.add(inst.provider);
+    listed.push({ provider: inst.provider, instanceType: inst.instanceType });
+  }
+  return { region, state: isDegradedCatalogue(result.provenance) ? "incomplete" : "read", listed };
+}
+
+/**
+ * The sentences a miss carries about the default region, opening with a space.
+ *
+ * `requested` is the catalogue the name was not found in: its region, and
+ * where each provider's figures are from (`provenance.sourceRegions`, the
+ * site's free text, so a label or left out: decision 13). `provider` is the
+ * one the caller named, in the catalogue's spelling.
+ *
+ * Found: where it is listed, and which place the requested catalogue reads
+ * for that provider, so "not in the europe catalogue" reads as "not priced in
+ * Ireland" and not as "not sold in Europe". That second sentence is left out
+ * when the requested catalogue could not read the provider live: its rows are
+ * then a static sample, and the name's absence from it says nothing. Not found
+ * in a complete catalogue: said, since it points at the name. Anything else is
+ * not known, and says so.
+ */
+export function describeDefaultRegionLookup(
+  lookup: DefaultRegionLookup,
+  requested: ComputeProvenance,
+  provider?: string,
+): string {
+  const wanted = provider?.trim().toLowerCase();
+  const atProvider = wanted ? lookup.listed.filter(row => row.provider.toLowerCase() === wanted) : lookup.listed;
+
+  if (atProvider.length > 0) {
+    const places = atProvider.flatMap(row => {
+      if (incompleteCatalogueCaveat(requested, row.provider)) return [];
+      const regions = requested.sourceRegions;
+      const place = regions && Object.hasOwn(regions, row.provider) ? siteLabel(regions[row.provider]) : undefined;
+      return place
+        ? [
+            ` For ${row.provider} the ${requested.region} catalogue reads one place, ${place}: the instance is not ` +
+            `priced there, and ${row.provider}'s other regions are not read.`,
+          ]
+        : [];
+    });
+    return (
+      ` The ${lookup.region} catalogue lists ${listNames(atProvider.map(row => `${row.provider} ${row.instanceType}`))}.` +
+      places.join("")
+    );
+  }
+  if (lookup.listed.length > 0) {
+    return ` The ${lookup.region} catalogue lists it at ${listNames(lookup.listed.map(row => row.provider))}, not at ${provider}.`;
+  }
+  if (lookup.state === "read") return ` The ${lookup.region} catalogue lists no instance of that name either.`;
+  return lookup.state === "incomplete"
+    ? ` Whether the ${lookup.region} catalogue lists it is not known: a provider could not be read live there on this call.`
+    : ` Whether the ${lookup.region} catalogue lists it is not known: it was not read in time on this call.`;
 }
 
 async function fetchFromSite(region: PricingRegion, timeoutMs: number): Promise<ComputeFetchResult> {

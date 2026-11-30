@@ -79,8 +79,15 @@ const CATALOGUE = [
     hostPricing: HOSTS_OF_LLAMA,
   }),
   model("Meta", "Llama 3.1 70B Instruct", 0.1, 0.28, 1220, "Llama 3.x"),
+  // A model its maker has retired, beside its replacement: a close name, or
+  // another match, that carries a notice (the shutdown is long past, so the
+  // wording does not turn on the day the test runs).
+  model("Mistral", "Mistral Large 3", 2, 6, 1390, "Proprietary"),
+  model("Mistral", "Mistral Large 2", 2, 6, 1310, "Proprietary", {
+    deprecation: { shutdown: "2025-11-30", replacement: "Mistral Large 3" },
+  }),
   // Enough rows to clear the floor under which the site's answer is refused.
-  ...Array.from({ length: 80 }, (_, i) => model("Filler Labs", `Filler ${i + 1}`, 1 + i / 100, 2 + i / 100, 1000 + i, "Proprietary")),
+  ...Array.from({ length: 78 }, (_, i) => model("Filler Labs", `Filler ${i + 1}`, 1 + i / 100, 2 + i / 100, 1000 + i, "Proprietary")),
 ];
 
 function instance(provider: string, instanceType: string, vCPUs: number, memory: number, hourly: number) {
@@ -97,6 +104,10 @@ const INSTANCES = [
   instance("Azure", "NC24ads_A10_v4", 24, 220, 3.2),
   ...Array.from({ length: 150 }, (_, i) => instance("AWS", `m7i.${i + 1}xlarge`, 4 * (i + 1), 16 * (i + 1), 0.2 * (i + 1))),
 ];
+
+/** Priced in us-east and in no other region: under europe the site reads AWS
+ *  in Ireland, where an instance sold in N. Virginia need not be. */
+const US_EAST_ONLY = [instance("AWS", "p5.48xlarge", 192, 2048, 98.32)];
 
 const ARCHIVE_META = { schemaVersion: "1.0", windowStart: "2026-11-21", windowEnd: "2026-11-28", trackingStart: "2026-08-15", asOf: "2026-11-28" };
 const MOVES = [
@@ -134,7 +145,7 @@ function siteAnswer(url: URL): { status: number; body: unknown } {
       return {
         status: 200,
         body: {
-          instances: INSTANCES,
+          instances: url.searchParams.get("region") === "us-east" ? [...INSTANCES, ...US_EAST_ONLY] : INSTANCES,
           meta: {
             schemaVersion: "1.3", region: url.searchParams.get("region"), timestamp: "2026-11-28T09:00:00.000Z",
             sources: { AWS: "live", GCP: "live", Azure: "live" },
@@ -571,9 +582,96 @@ test("a break-even with no fleet priced still gives the API side, and why there 
       assert.match(a.data.error, /No instance named "g6e\.12xl" in the us-east catalogue/);
       assert.match(a.data.error, /Close names: AWS g6e\.12xlarge\./);
       assert.equal(a.data.computeProvenance.region, "us-east");
+      // The default region has no other catalogue to be looked up in.
+      assert.doesNotMatch(a.data.error, /catalogue lists/);
     }],
     // A GPU is not an instance: the instances that carry one are named.
     ["estimate-self-hosting-breakeven", { model: "Llama 3.3 70B", instanceType: "H100" }, apiSideOnly],
+  ]);
+});
+
+test("an instance missing from one region's catalogue is looked up in the default region's, and the miss says what that found", async () => {
+  const breakEven = (args: object, check: (a: Answer) => void): Case =>
+    ["estimate-self-hosting-breakeven", { model: "Llama 3.3 70B", ...args }, check];
+  const notPriced = (a: Answer) => {
+    assert.equal(a.data.fleet, null);
+    assert.deepEqual(a.data.options, []);
+    assert.equal(a.data.computeProvenance.region, "europe", "the provenance is the catalogue that was asked for");
+    assert.ok(a.text.includes(a.data.error), "the reason is in the text and in the JSON");
+    assert.doesNotMatch(a.data.error, /\$\d/, "the other region's price is not quoted as this one's");
+  };
+  await allAnswer([
+    // The question of 2026-11-29: an instance sold in N. Virginia, asked for
+    // in Europe, where the site reads AWS in Ireland.
+    breakEven({ instanceType: "p5.48xlarge", region: "europe" }, a => {
+      notPriced(a);
+      assert.match(a.data.error, /^No instance named "p5\.48xlarge" in the europe catalogue \(153 Linux instances\)\./);
+      assert.match(
+        a.data.error,
+        /The us-east catalogue lists AWS p5\.48xlarge\. For AWS the europe catalogue reads one place, eu-west-1 \(Ireland\): the instance is not priced there, and AWS's other regions are not read\./,
+      );
+    }),
+    breakEven({ instanceType: "P5.48XLARGE", provider: "Amazon", region: "EU" }, a => {
+      notPriced(a);
+      assert.match(a.data.error, /The us-east catalogue lists AWS p5\.48xlarge\./);
+    }),
+    breakEven({ instanceType: "p5.48xlarge", provider: "GCP", region: "europe" }, a => {
+      notPriced(a);
+      assert.match(a.data.error, /The us-east catalogue lists it at AWS, not at GCP\./);
+      assert.doesNotMatch(a.data.error, /reads one place/);
+    }),
+    // In neither: the name is what to look at.
+    breakEven({ instanceType: "zz9.large", region: "europe" }, a => {
+      notPriced(a);
+      assert.match(a.data.error, /The us-east catalogue lists no instance of that name either\./);
+    }),
+    // It exists here at another provider: that is the answer, with no second look.
+    breakEven({ instanceType: "g6e.12xlarge", provider: "GCP", region: "europe" }, a => {
+      notPriced(a);
+      assert.match(a.data.error, /It exists at AWS\./);
+      assert.doesNotMatch(a.data.error, /us-east/);
+    }),
+    // Asked for where it is priced, it is priced.
+    breakEven({ instanceType: "p5.48xlarge", region: "us-east" }, a => {
+      assert.equal(a.data.error, undefined);
+      assert.equal(a.data.fleet.instanceType, "p5.48xlarge");
+    }),
+  ]);
+});
+
+test("a name listed without its row carries the retirement notice its maker published", async () => {
+  const NOTICE = String.raw`Mistral Mistral Large 2 \[retired by its maker on 2025-11-30, replacement: Mistral Large 3\]`;
+  await allAnswer([
+    // A lookup that finds nothing: the sentence is the text and `error`.
+    ["estimate-llm-cost", { modelName: "Mistral Large 4" }, a => {
+      assert.deepEqual(a.data.modelCosts, []);
+      assert.match(a.data.error, new RegExp(`Closest names in the catalogue: .*${NOTICE}.*\\. None of them was costed in its place\\.`));
+      // Its replacement, close too, has no notice and no tag.
+      assert.match(a.data.error, /Mistral Mistral Large 3[,.]/);
+      assert.ok(a.text.startsWith(a.data.error));
+    }],
+    ["compare-model-hosts", { models: ["Mistral Large 4"] }, a => {
+      assert.deepEqual(a.data.models, []);
+      assert.match(a.data.error, new RegExp(`Close names in the catalogue: .*${NOTICE}`));
+      // The names a retry takes stay bare.
+      assert.ok(a.data.resolution[0].alternatives.includes("Mistral Mistral Large 2"));
+    }],
+    ["track-llm-price-changes", { models: ["Mistral Large 4"] }, a => assert.match(a.data.error, new RegExp(NOTICE))],
+    ["estimate-self-hosting-breakeven", { model: "Mistral Large 4", hourlyRate: 3 }, a => assert.match(a.data.error, new RegExp(NOTICE))],
+    // One name resolves and the other does not: the sentence is in the text.
+    ["compare-models-side-by-side", { models: ["GPT-5.5", "Mistral Large 4"] }, a => {
+      assert.deepEqual(columns(a), ["OpenAI GPT-5.5"]);
+      assert.match(a.text, new RegExp(`"Mistral Large 4" matched no model — no column for it\\. Close names in the catalogue: .*${NOTICE}`));
+    }],
+    // A name that hits several: the ones not used are named, the retired one with its notice.
+    ["compare-model-hosts", { models: ["Mistral Large"] }, a => {
+      assert.deepEqual(statuses(a), ["ambiguous"]);
+      assert.equal(a.data.resolution[0].resolved, "Mistral Mistral Large 3");
+      assert.match(a.text, new RegExp(`used Mistral Mistral Large 3 \\(also matched: ${NOTICE}\\)\\.`));
+      assert.deepEqual(a.data.resolution[0].alternatives, ["Mistral Mistral Large 2"]);
+    }],
+    // A close name with no notice reads as before.
+    ["estimate-llm-cost", { modelName: "Claud Sonet 5.5" }, a => assert.doesNotMatch(a.data.error, /\[/)],
   ]);
 });
 

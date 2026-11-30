@@ -1113,7 +1113,9 @@ give up or guess. Two changes, neither in a tool's definition:
   FinOps connector answers a miss this way (up to three string-distance
   matches), so the model can retry with an exact name. `compare-models-side-by-side`
   and the others used to send `alternatives: []` on a miss; the field is
-  declared, so its schema is unchanged.
+  declared, so its schema is unchanged. Since 0.15.1 the text prints a close
+  name's retirement notice after it (decision 9c); `alternatives` keeps the
+  bare names.
 
 ### Model names: four defects of 0.14.1 (0.14.2)
 
@@ -1852,6 +1854,51 @@ production afterwards:
 
 The first two are text. The third adds a figure, so a field (decision 1b), so
 it belongs to the grouped definition release.
+
+**What 0.15.1 does about the first two** (2026-11-30; no tool definition
+changes, and `tools/list` is still byte-identical to 0.14.3's).
+
+- **The break-even's miss says what the default region holds.** When no row
+  of the region asked for has the name, and that region is not the default
+  one, the handler looks the name up in the default region's catalogue
+  (`lookUpInDefaultRegion`) and the miss carries what that found: "The us-east
+  catalogue lists AWS g6e.12xlarge. For AWS the europe catalogue reads one
+  place, eu-west-1 (Ireland): the instance is not priced there, and AWS's
+  other regions are not read." The second sentence is the catalogue's own
+  `sourceRegions`: "europe" is a group in which each provider is read in one
+  place, and without it "not in the europe catalogue" was read as "not sold
+  in Europe". A name the default region does not hold either is said so,
+  since it points at the name; a catalogue that was incomplete, or not read
+  within 3 seconds, is "not known". The other region's price is not quoted:
+  the answer's provenance is the catalogue that was asked for. A name that
+  exists in the region at another provider keeps "It exists at …", with no
+  second look.
+- **Only us-east is read.** It is the catalogue production warms as it starts
+  and every default call asks for. From a cold process on 2026-11-30: us-east
+  in 0.3 s, us-west in 11.6 s, europe in 7.6 s, asia-pacific in 9.8 s, each of
+  the last three a rebuild upstream. A miss that read all three would cost the
+  site three of them for one sentence.
+- **A name printed outside its row carries its maker's notice.** The close
+  names of a lookup that found nothing, in `estimate-llm-cost` and in the four
+  tools that resolve a list of names, and the other matches of a name that hit
+  several ("also matched"). On production data that day: "Closest names in the
+  catalogue: Anthropic Claude Sonnet 5.5, Anthropic Claude Sonnet 4.5 [retired
+  by its maker on 2026-11-30, replacement: Claude Sonnet 5.5], Anthropic
+  Claude Sonnet 5."
+
+Where the lookup found nothing at all, each sentence is in the text and in
+`error`, so both hosts read it (decision 1b). One case is in the text alone:
+a name that misses, or hits several, beside one that resolves. The JSON then
+holds `resolution[].alternatives`, catalogue names as a retry takes them, and
+they stay bare: a tag inside them would change what a declared field holds
+(decision 3d), and a field for their notices is a definition change. It joins
+the grouped definition release, with the standard rate behind a promotional
+price.
+
+Held by `lib/region-lookup.test.ts` and `tool-calls.test.ts`, and read on a
+local build against the site. Not read by a model before release: the battery
+has no probe on a miss, and claude.ai reads production. Questions M2 and M4 of
+c10-manual are the control once it is deployed.
 
 The host that day, for the next manual pass: claude.ai lists connectors under
 "Plugins", and a connector is installed per organisation (the owner's personal
