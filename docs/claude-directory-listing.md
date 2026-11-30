@@ -391,6 +391,16 @@ a call gets back, what the server logs, and one sentence of the first email:
 The second email below reports it. No field of the listing needs an edit, so
 the email is the pass.
 
+0.15.1 (2026-11-30) changes no tool definition either, and nothing of what
+the server logs. It changes two sentences of answers that find nothing: the
+break-even says whether the us-east catalogue lists an instance another
+region's catalogue does not, and a close name carries the retirement notice
+its maker published. If the second email has not gone out, one sentence added
+to its list covers it: "Since 0.15.1, the same answer says whether our us-east
+catalogue lists an instance that another region's catalogue does not hold, and
+a close name carries its maker's retirement notice." If it has, the two
+sentences go with the next report.
+
 The portal was not read that day. The listing belongs to the OptimNow
 organisation; a session signed in to another organisation of the same account
 gets "That submission wasn't found in this organization", and the page's own
