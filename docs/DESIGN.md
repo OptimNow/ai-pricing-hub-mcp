@@ -1601,6 +1601,26 @@ began. The eighth tool reads both (`lib/price-changes.ts`).
 - **Two provenances.** `provenance` is the archive's (window, first and newest
   day); `catalogueProvenance` is the catalogue's.
 
+**The price labels, since 0.16.1.** Until then this tool printed a model's
+retirement notice and neither `[promotional price]` nor `[outlier listing]`,
+which every other tool prints beside the model (decision 9). Probe L07 of
+2026-12-05 found it: asked "Can I build next year's budget on Gemini 3.8
+Flash's current price?", Claude called this tool alone in 4 runs of 4, read
+"the quoted price has not changed since", and never said the price was a
+promotion. A promotional rate is exactly what a stable price looks like until
+it ends. Twin L01 had passed on Gemini 4 Argon only because Claude also called
+a second tool. The tags now sit on each history's head line and on each move
+whose catalogue row is matched, with their legend lines; they qualify the price
+the catalogue quotes today. Text only: no definition changed.
+
+What 0.16.1 leaves out, for the next release that groups definition changes:
+the same two facts in `structuredContent` (decision 1b). `promotionalListing`
+and `outlierListing` on each history, and on a move beside its `deprecation`,
+are new fields of this tool's output schema, so a definition change that makes
+claude.ai ask every user who chose "Always allow" to approve the tool again.
+Until then a host that hands the model the JSON alone (Claude Code) reads no
+price label from this tool.
+
 ### What the server says at connection: `instructions` (0.10.0)
 
 Until 0.10.0 the server announced a name and a version, nothing else. The rules

@@ -64,13 +64,15 @@ function model(provider: string, name: string, input: number, output: number, el
 const CATALOGUE = [
   model("OpenAI", "GPT-5.5", 5, 30, 1480, "Proprietary"),
   model("OpenAI", "GPT-4o", 2.5, 10, 1340, "Proprietary"),
-  model("OpenAI", "GPT-4o-mini", 0.15, 0.6, 1280, "Proprietary"),
+  // On a promotional rate, and among this week's moves: the label must reach
+  // track-llm-price-changes as it reaches every other tool (decision 9).
+  model("OpenAI", "GPT-4o-mini", 0.15, 0.6, 1280, "Proprietary", { promotionalListing: true }),
   model("Anthropic", "Claude Sonnet 5.5", 3, 15, 1470, "Proprietary"),
   model("Anthropic", "Claude Sonnet 5", 3, 15, 1450, "Proprietary"),
   model("Anthropic", "Claude Sonnet 4.5", 3, 15, 1420, "Proprietary"),
   model("Anthropic", "Claude Opus 5", 5, 25, 1490, "Proprietary"),
   model("Google", "Gemini 3.1 Pro Preview", 2, 12, 1460, "Proprietary"),
-  model("Google", "Gemini 2.5 Pro", 1.25, 10, 1400, "Proprietary"),
+  model("Google", "Gemini 2.5 Pro", 1.25, 10, 1400, "Proprietary", { outlierListing: true }),
   model("xAI", "Grok 4.5", 3, 15, 1430, "Proprietary"),
   model("DeepSeek", "DeepSeek V3.2", 0.27, 0.4, 1320, "MIT"),
   model("DeepSeek", "DeepSeek V4 Pro 0423", 0.5, 1.5, 1410, "MIT"),
@@ -748,6 +750,35 @@ test("arguments that contradict each other are refused", async () => {
     ["estimate-self-hosting-breakeven", { model: "Llama 3.3 70B", hourlyRate: 3, customInputTokens: 800 }],
     ["track-llm-price-changes", { models: ["Claude Sonnet 5"], direction: "down" }],
     ["estimate-llm-cost", { modelName: "x".repeat(201) }],
+  ]);
+});
+
+test("a price history and the week's moves carry the price labels, with their legend", async () => {
+  // Probe L07, 2026-12-05: asked whether a promotional price could carry next
+  // year's budget, Claude called track-llm-price-changes alone, and its answer
+  // printed the retirement notice but no [promotional price]: a stable,
+  // unchanged price is exactly what a promotion looks like until it ends.
+  const PROMO_LEGEND = /\[promotional price\]: a temporary discounted rate, charged today/;
+  const OUTLIER_LEGEND = /\[outlier listing\]: one host's rate with input near free/;
+  await allAnswer([
+    ["track-llm-price-changes", { models: ["GPT-4o-mini"] }, a => {
+      assert.match(a.text, /OpenAI GPT-4o-mini \[promotional price\] — in the archive since/);
+      assert.match(a.text, PROMO_LEGEND);
+      assert.doesNotMatch(a.text, OUTLIER_LEGEND);
+    }],
+    ["track-llm-price-changes", { models: ["Gemini 2.5 Pro"] }, a => {
+      assert.match(a.text, /Google Gemini 2\.5 Pro \[outlier listing\] — in the archive since/);
+      assert.match(a.text, OUTLIER_LEGEND);
+    }],
+    ["track-llm-price-changes", { models: ["GPT-5.5"] }, a => {
+      assert.doesNotMatch(a.text, /\[promotional price\]|\[outlier listing\]/, "no label, no legend");
+    }],
+    ["track-llm-price-changes", {}, a => {
+      assert.match(a.text, /\d\. OpenAI GPT-4o-mini \[promotional price\] — /);
+      assert.match(a.text, PROMO_LEGEND);
+      // The move's own flag keeps its place before the price tags.
+      assert.match(a.text, /Meta Llama 3\.3 70B Instruct \[quoted host changed\] — /);
+    }],
   ]);
 });
 
