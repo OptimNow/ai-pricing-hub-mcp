@@ -196,6 +196,13 @@ function listingTags(m: Flagged): string {
  *  Empty when nothing is flagged, so an ordinary answer carries no boilerplate.
  *  `deprecationsVerifiedAt` dates the retirement notices, when any is shown. */
 function listingLegend(models: Flagged[], deprecationsVerifiedAt?: string): string {
+  const lines = [...priceLegendLines(models), ...deprecationLegend(models, deprecationsVerifiedAt)];
+  return lines.length > 0 ? `\n\n${lines.join("\n")}` : "";
+}
+
+/** The legend lines of the two price tags alone, for an answer that builds its
+ *  legend from several parts (track-llm-price-changes). */
+function priceLegendLines(models: Flagged[]): string[] {
   const lines: string[] = [];
   if (models.some(m => m.promotionalListing)) {
     lines.push(
@@ -209,8 +216,7 @@ function listingLegend(models: Flagged[], deprecationsVerifiedAt?: string): stri
       "not typical of what the model costs elsewhere, and not eligible for the FinOps Friendly badge.",
     );
   }
-  lines.push(...deprecationLegend(models, deprecationsVerifiedAt));
-  return lines.length > 0 ? `\n\n${lines.join("\n")}` : "";
+  return lines;
 }
 
 const enrichedModelSchema = z.object({
@@ -3198,7 +3204,7 @@ tool(
           deprecation: a.row?.deprecation,
         });
         const moveLine = (a: Annotated, i: number): string =>
-          `${i + 1}. ${a.move.provider} ${a.move.model}${flagTags(a.move.flags)}${a.row ? deprecationTag(a.row) : ""} — ` +
+          `${i + 1}. ${a.move.provider} ${a.move.model}${flagTags(a.move.flags)}${a.row ? listingTags(a.row) : ""} — ` +
           `${pairText(a.move.before)} → ${pairText(a.move.after)} per 1M ` +
           `(blended ${describePct(a.move.blendedPct)}; input ${describePct(a.move.inputPct)}, ` +
           `output ${describePct(a.move.outputPct)}); ${perMonth(a.move.before)} → ${perMonth(a.move.after)}` +
@@ -3220,8 +3226,11 @@ tool(
             : `${title} (${shown.length === total ? total : `${shown.length} of ${total}`}), largest first:\n` +
               shown.map(moveLine).join("\n");
         const shown = [...shownChanges, ...shownFlagged];
+        // The price tags qualify what the catalogue quotes today for the row
+        // matched to the move: decision 9, a label in every text.
         const legend = [
           ...flagLegend(shown.map(a => a.move)),
+          ...priceLegendLines(shown.map(a => a.row ?? {})),
           ...deprecationLegend(shown.map(a => a.row ?? {}), catalogue?.provenance.deprecationsVerifiedAt),
         ];
 
@@ -3385,7 +3394,10 @@ tool(
       });
 
       const blocks = histories.map(h => {
-        const head = `${h.m.provider} ${h.m.model}${deprecationTag(h.m)}`;
+        // The price tags qualify the price the catalogue quotes today. Until
+        // 0.15.2 only the retirement notice was printed here, so a model on a
+        // promotional rate read as a stable price to budget on (probe L07).
+        const head = `${h.m.provider} ${h.m.model}${listingTags(h.m)}`;
         if (!h.known) return `${head} — no price history: ${h.why}. That is not "the price never changed".`;
 
         const lines = [
@@ -3423,6 +3435,7 @@ tool(
       const meta = fetched.find(f => f.history)?.history?.meta ?? {};
       const legend = [
         ...flagLegend(histories.flatMap(h => (h.known ? h.changes.slice(-maxShown) : []))),
+        ...priceLegendLines(selected),
         ...deprecationLegend(selected, catalogue.provenance.deprecationsVerifiedAt),
       ];
 
