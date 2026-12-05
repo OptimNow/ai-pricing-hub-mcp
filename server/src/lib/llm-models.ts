@@ -26,6 +26,8 @@ import { coerceHostPricing } from "./host-prices.js";
 import type { ModelHostPricing } from "./host-prices.js";
 import { NO_DEPRECATION_DATA, coerceDeprecation } from "./deprecation.js";
 import { noteSiteSchema } from "./site-schema.js";
+import { coerceWebSearchFees } from "./search-cost.js";
+import type { WebSearchFeeEntry } from "./search-cost.js";
 
 export type { LLMModel, LLMCapability, LLMCategory };
 
@@ -160,6 +162,17 @@ export interface LLMFetchResult {
    * only those with a host summary. Empty on the snapshot.
    */
   openRouterIds: ReadonlyMap<string, string>;
+  /**
+   * Each model maker's fee for its built-in web search, keyed by provider as
+   * the catalogue spells it (site schema 2.9, `meta.webSearchFees`). Beside the
+   * rows for the reason `hostPricing` is, and outside `provenance`, whose
+   * schema every LLM tool shares: only estimate-llm-cost reads it. Undefined
+   * when the source carries no table (the snapshot, an older site); a maker
+   * missing from it has no fee on record, never "no fee".
+   */
+  webSearchFees?: ReadonlyMap<string, WebSearchFeeEntry>;
+  /** The day the site last checked that table against the makers' pages. */
+  webSearchFeesVerifiedAt?: string;
   source: ModelSource;
   eloAsOf: string;
   dataAsOf?: string;
@@ -175,6 +188,8 @@ function staticFallback(): LLMModel[] {
 
 // ── Tier 1: the site API ────────────────────────────────────────────
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
 interface SiteModelsResponse {
   models?: unknown;
   meta?: {
@@ -186,6 +201,8 @@ interface SiteModelsResponse {
     eloAsOf?: string;
     hostPricingAsOf?: unknown;
     deprecationsVerifiedAt?: unknown;
+    webSearchFees?: unknown;
+    webSearchFeesVerifiedAt?: unknown;
   };
 }
 
@@ -333,10 +350,20 @@ async function fetchFromSite(): Promise<LLMFetchResult> {
   // deployment not state one, the snapshot's is the latest this server knows.
   const eloAsOf = typeof meta.eloAsOf === "string" && meta.eloAsOf ? meta.eloAsOf : llmEloAsOf;
 
+  // Schema 2.9. An answer without the field is a deployment before it: no
+  // table, which is not an empty one.
+  const webSearchFees = meta.webSearchFees === undefined ? undefined : coerceWebSearchFees(meta.webSearchFees);
+  const webSearchFeesVerifiedAt =
+    webSearchFees !== undefined && typeof meta.webSearchFeesVerifiedAt === "string" && ISO_DATE.test(meta.webSearchFeesVerifiedAt)
+      ? meta.webSearchFeesVerifiedAt
+      : undefined;
+
   return {
     models,
     hostPricing,
     openRouterIds,
+    webSearchFees,
+    webSearchFeesVerifiedAt,
     source: "optimtoken",
     eloAsOf,
     provenance: {

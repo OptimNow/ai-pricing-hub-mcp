@@ -119,6 +119,8 @@ import { MAX_MODEL_HOST_IDS, describeHostListFailure, fetchModelHosts } from "./
 import { SERVER_INSTRUCTIONS } from "./lib/server-instructions.js";
 import { SERVER_VERSION } from "./lib/version.js";
 import { closeWithSource } from "./lib/citation.js";
+import { SEARCH_FEE_BASES, SEARCH_TOKEN_BASES, searchCost, searchFeeFor } from "./lib/search-cost.js";
+import type { SearchCost } from "./lib/search-cost.js";
 import {
   UNREAD_ARGUMENTS_META,
   argumentSpec,
@@ -351,6 +353,40 @@ const compareModelsOutputSchema = {
   error: z.string().optional(),
 };
 
+/**
+ * The two lines a web search adds to a request: the fee per search, and the
+ * input tokens its results bring. No default stands in for either: a line that
+ * could not be computed is absent, `complete` is false, and `summary` says
+ * which and why (lib/search-cost.ts).
+ */
+const webSearchCostSchema = z.object({
+  // What one counted unit is: the maker's (search, search-action,
+  // search-query...) with the site's fee, or caller-defined.
+  unit: z.string(),
+  searchesPerRequest: z.number(),
+  feeBasis: z.enum(SEARCH_FEE_BASES),
+  // Absent when feeBasis is not-known: never a fee of 0.
+  feePer1000: z.number().optional(),
+  feePerRequest: z.number().optional(),
+  feeMonthly: z.number().optional(),
+  tokensBasis: z.enum(SEARCH_TOKEN_BASES),
+  tokensPerSearch: z.number().optional(),
+  // The caller's tokens per search when the maker's terms bill the results
+  // another way (a fixed block, or none) and the figure was not used.
+  suppliedTokensPerSearch: z.number().optional(),
+  // Absent, with the two costs below, when the tokens are not counted.
+  addedInputTokensPerRequest: z.number().optional(),
+  tokenCostPerRequest: z.number().optional(),
+  tokenCostMonthly: z.number().optional(),
+  // perRequest plus every line computed; no lever applies to the search lines.
+  perRequestWithSearch: z.number(),
+  monthlyWithSearch: z.number(),
+  perRequestOptimizedWithSearch: z.number(),
+  monthlyOptimizedWithSearch: z.number(),
+  complete: z.boolean(),
+  summary: z.string(),
+});
+
 const estimateCostOutputSchema = {
   modelCosts: z.array(
     z.object({
@@ -373,6 +409,10 @@ const estimateCostOutputSchema = {
           // assumptions came from. `batchEligible` above is its batch twin.
           cacheHitRate: z.number(),
           optimizationBasis: z.enum(OPTIMIZATION_BASES),
+          // The web search lines, when searchesPerRequest was passed. Beside
+          // perRequest and monthly, which stay the cost of the caller's own
+          // tokens: the totals with search are fields of their own.
+          search: webSearchCostSchema.optional(),
         }),
       ),
     }),
@@ -381,6 +421,10 @@ const estimateCostOutputSchema = {
   source: z.string(),
   eloAsOf: z.string(),
   dataAsOf: z.string().optional(),
+  // The day the site last checked its web search fee table against the
+  // makers' pages, when a fee from it was used. Here and not in `provenance`,
+  // whose schema every LLM tool shares.
+  webSearchFeesVerifiedAt: z.string().optional(),
   provenance: llmProvenanceSchema.optional(),
   error: z.string().optional(),
 };
@@ -1310,6 +1354,33 @@ tool(
 
 // ─── Tool 2: Estimate LLM Cost ──────────────────────────────────────
 
+const roundPerRequestCostOrUndefined = (cost: number | undefined): number | undefined =>
+  cost === undefined ? undefined : roundPerRequestCost(cost);
+const roundMonthlyCostOrUndefined = (cost: number | undefined): number | undefined =>
+  cost === undefined ? undefined : roundMonthlyCost(cost);
+
+const roundTokenCountOrUndefined = (tokens: number | undefined): number | undefined =>
+  tokens === undefined ? undefined : Math.round(tokens * 100) / 100;
+
+/** The search lines as they cross the wire: every money figure rounded here,
+ *  and an absent line left absent (an undefined field is not serialised). */
+function serialiseSearchCost(s: SearchCost): SearchCost {
+  return {
+    ...s,
+    feePerRequest: roundPerRequestCostOrUndefined(s.feePerRequest),
+    feeMonthly: roundMonthlyCostOrUndefined(s.feeMonthly),
+    // A fractional count of searches times a token count: a number of tokens,
+    // which can carry float noise like any product.
+    addedInputTokensPerRequest: roundTokenCountOrUndefined(s.addedInputTokensPerRequest),
+    tokenCostPerRequest: roundPerRequestCostOrUndefined(s.tokenCostPerRequest),
+    tokenCostMonthly: roundMonthlyCostOrUndefined(s.tokenCostMonthly),
+    perRequestWithSearch: roundPerRequestCost(s.perRequestWithSearch),
+    monthlyWithSearch: roundMonthlyCost(s.monthlyWithSearch),
+    perRequestOptimizedWithSearch: roundPerRequestCost(s.perRequestOptimizedWithSearch),
+    monthlyOptimizedWithSearch: roundMonthlyCost(s.monthlyOptimizedWithSearch),
+  };
+}
+
 tool(
   "estimate-llm-cost",
   {
@@ -1328,6 +1399,9 @@ tool(
       "The presets carry their own cache-hit and batch assumptions; a custom token shape carries none " +
       "unless cacheHitRate and/or batchEligible are passed with it, and each cost entry states which " +
       "applied in `optimizationBasis`. " +
+      "A custom shape can also carry web searches (searchesPerRequest, with tokensPerSearch and " +
+      "searchFeePer1000): each cost entry then adds the search fee and the input tokens of the results, " +
+      "each line counted only from a figure on record or supplied, and no discount applies to either. " +
       "Cost figures are final as returned: rounded server-side and dated by `provenance`, with the " +
       "lever behind each saving, or the reason there is none, named in the text.",
     inputSchema: {
@@ -1338,10 +1412,13 @@ tool(
       cacheHitRate: z.number().min(0).max(1).optional().describe("Share of input tokens served from the prompt cache, 0 to 1: for example 0.6 for a stable system prompt and tool definitions re-sent on every call. Only valid with customInputTokens and customOutputTokens; the presets carry their own and cannot be overridden. Omitting it means no caching is assumed, not that none is achievable."),
       batchEligible: z.boolean().optional().describe("Whether this workload is asynchronous and can go through the batch API. Only valid with customInputTokens and customOutputTokens; the presets carry their own. Omitting it means no batch discount is assumed, not that the workload is ineligible."),
       monthlyVolume: z.number().int().min(1).max(1_000_000_000).optional().describe("Exact monthly request count, any integer (default 100,000). This tool does not take the 10k/100k/1m presets the other cost tools use."),
+      searchesPerRequest: z.number().positive().max(1000).optional().describe("Web searches billed per request, in the unit the answer states for the model (a search, a search action, a search query); an average over requests is valid, e.g. 0.4. The count is in usage.server_tool_use.web_search_requests on Anthropic, in the web_search_call items of the output on OpenAI, and in the search queries of the grounding metadata on Gemini. Only valid with customInputTokens and customOutputTokens. No count is assumed when it is omitted, and no search line is added."),
+      tokensPerSearch: z.number().int().min(1).max(1_000_000).optional().describe("Input tokens one search adds to the context: the results the model reads. Only valid with searchesPerRequest. Where the model's maker bills a fixed block per search, or no tokens, for its own search, the maker's terms apply instead. Omitted otherwise, the tokens the results add are not counted, which is not zero."),
+      searchFeePer1000: z.number().min(0).max(10_000).optional().describe("The caller's own fee in USD per 1,000 searches: a separate search API, a negotiated rate. Only valid with searchesPerRequest. Omitted, the fee of the model maker's built-in search on its own API, as OptimToken publishes it, where it publishes one; a fee not on record is not counted, which is not zero."),
     },
     outputSchema: outputSchema(estimateCostOutputSchema),
   },
-  async ({ modelName, useCasePreset, customInputTokens, customOutputTokens, cacheHitRate, batchEligible, monthlyVolume }) => {
+  async ({ modelName, useCasePreset, customInputTokens, customOutputTokens, cacheHitRate, batchEligible, monthlyVolume, searchesPerRequest, tokensPerSearch, searchFeePer1000 }) => {
     const volume = monthlyVolume || 100_000;
     const emptyOutput = { modelCosts: [], volume, source: "error", eloAsOf: "" };
 
@@ -1361,13 +1438,38 @@ tool(
       return refusal("invalid-arguments", message, emptyOutput);
     }
 
+    // The search arguments describe a custom workload too, for the same reason
+    // (decision D1 of issue #102), and the two per-search figures need a count:
+    // no number of searches is assumed (lib/search-cost.ts).
+    const searchSupplied = searchesPerRequest !== undefined || tokensPerSearch !== undefined || searchFeePer1000 !== undefined;
+    if (searchSupplied && (searchesPerRequest === undefined || !customTokens)) {
+      const problems: string[] = [];
+      if (searchesPerRequest === undefined) {
+        problems.push(
+          "tokensPerSearch and searchFeePer1000 describe each search, so they need searchesPerRequest, the number " +
+            "of searches per request: no count is assumed.",
+        );
+      }
+      if (!customTokens) {
+        problems.push(
+          "The web search arguments describe a custom workload, so they need both customInputTokens and " +
+            "customOutputTokens alongside them. The use-case presets carry no searches, and one count would " +
+            "rewrite all eight of them.",
+        );
+      }
+      return refusal("invalid-arguments", problems.join(" "), emptyOutput);
+    }
+    const searchRequest =
+      searchesPerRequest === undefined ? undefined : { searchesPerRequest, tokensPerSearch, feePer1000: searchFeePer1000 };
+
     const overlong = overlongModelName([modelName]);
     if (overlong) {
       return refusal("invalid-arguments", overlong, emptyOutput);
     }
 
     try {
-      const { models: allModels, source, eloAsOf, dataAsOf, provenance } = await fetchLLMModels();
+      const { models: allModels, source, eloAsOf, dataAsOf, provenance, webSearchFees, webSearchFeesVerifiedAt } =
+        await fetchLLMModels();
 
       if (allModels.length === 0) {
         return refusal("upstream-unavailable", "Failed to fetch LLM models.", emptyOutput);
@@ -1402,6 +1504,8 @@ tool(
         savingsPct: number;
         cacheHitRate: number;
         optimizationBasis: OptimizationBasis;
+        search?: SearchCost;
+        searchLines?: string[];
       } & OptimizationLevers;
 
       const entry = (
@@ -1412,6 +1516,17 @@ tool(
       ): CostEntry => {
         const cost = useCaseCost(m.inputPricePer1M, m.outputPricePer1M, profile);
         const optimized = optimizedUseCaseCost(m, profile);
+        // Only on the custom shape: the refusal above keeps searches off the presets.
+        const search = searchRequest
+          ? searchCost(searchRequest, {
+              model: m,
+              lookup: searchFeeFor(webSearchFees, m, provenance.tier === 2),
+              volume,
+              perRequest: cost,
+              perRequestOptimized: optimized,
+              feesVerifiedAt: webSearchFeesVerifiedAt,
+            })
+          : undefined;
         return {
           useCase,
           inputTokens: profile.inputTokens,
@@ -1424,6 +1539,7 @@ tool(
           ...optimizationLevers(m, profile),
           cacheHitRate: profile.cacheHitRate,
           optimizationBasis: basis,
+          ...(search ? { search: search.cost, searchLines: search.lines } : {}),
         };
       };
 
@@ -1468,6 +1584,8 @@ tool(
           : "";
       };
 
+      const siteFeeUsed = modelCosts.some(({ costs }) => costs.some(c => c.search?.feeBasis === "site"));
+
       // Build text summary
       const lines = modelCosts.map(({ model: m, costs }) => {
         const costLines = costs.map(c =>
@@ -1486,7 +1604,8 @@ tool(
             ? ` — ${NO_ASSUMPTIONS_NOTE}`
             : anyLeverApplied(c)
             ? ` — under 1% saved with ${leverSummary(c)}${notApplied(c)}`
-            : ` — no saving available (${leverSummary(c)})`)
+            : ` — no saving available (${leverSummary(c)})`) +
+          (c.searchLines ? `\n${c.searchLines.join("\n")}` : "")
         );
         return `${m.provider} ${m.model} (Input: $${m.inputPricePer1M}/1M, Output: $${m.outputPricePer1M}/1M)${listingTags(m)}\n${costLines.join("\n")}`;
       });
@@ -1497,18 +1616,20 @@ tool(
           // floats the text summary above formats.
           modelCosts: modelCosts.map(({ model, costs }) => ({
             model,
-            costs: costs.map(c => ({
+            costs: costs.map(({ search, searchLines: _lines, ...c }) => ({
               ...c,
               perRequest: roundPerRequestCost(c.perRequest),
               monthly: roundMonthlyCost(c.monthly),
               perRequestOptimized: roundPerRequestCost(c.perRequestOptimized),
               monthlyOptimized: roundMonthlyCost(c.monthlyOptimized),
+              ...(search ? { search: serialiseSearchCost(search) } : {}),
             })),
           })),
           volume,
           source,
           eloAsOf,
           dataAsOf,
+          ...(siteFeeUsed && webSearchFeesVerifiedAt ? { webSearchFeesVerifiedAt } : {}),
           provenance,
         },
         content: [
@@ -3395,7 +3516,7 @@ tool(
 
       const blocks = histories.map(h => {
         // The price tags qualify the price the catalogue quotes today. Until
-        // 0.15.2 only the retirement notice was printed here, so a model on a
+        // 0.16.1 only the retirement notice was printed here, so a model on a
         // promotional rate read as a stable price to budget on (probe L07).
         const head = `${h.m.provider} ${h.m.model}${listingTags(h.m)}`;
         if (!h.known) return `${head} — no price history: ${h.why}. That is not "the price never changed".`;

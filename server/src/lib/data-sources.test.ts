@@ -498,6 +498,43 @@ test("retirement notices are dated on tier 1, and absent with a warning on the s
   }
 });
 
+test("the web search fee table travels beside the rows on tier 1, and is absent on the snapshot", async (t) => {
+  t.after(restoreFetch);
+
+  reset();
+  const base = siteModelsResponse();
+  const webSearchFees = [
+    { provider: "Anthropic", unit: "search", feePer1000: 10, contentTokens: "billed-as-input" },
+    // Unreadable terms: the maker is left with no entry, never a guessed fee.
+    { provider: "Nobody", unit: "search", feePer1000: "ten", contentTokens: "billed-as-input" },
+  ];
+  stubFetch(url =>
+    isSite(url)
+      ? { body: { ...base, meta: { ...base.meta, schemaVersion: "2.9", webSearchFees, webSearchFeesVerifiedAt: "2026-12-05" } } }
+      : { throws: true },
+  );
+  const tier1 = await fetchLLMModels();
+  assert.deepEqual([...(tier1.webSearchFees?.keys() ?? [])], ["Anthropic"]);
+  assert.equal(tier1.webSearchFeesVerifiedAt, "2026-12-05");
+  // Not in provenance, whose schema every LLM tool shares, and not on a row,
+  // which every tool spreads (decision 9b).
+  assert.ok(!("webSearchFeesVerifiedAt" in tier1.provenance));
+  for (const m of tier1.models) assert.ok(!("webSearchFee" in m) && !("webSearchFees" in m));
+
+  // A deployment before schema 2.9 sends no table: none, not an empty one.
+  reset();
+  stubFetch(url => (isSite(url) ? { body: base } : { throws: true }));
+  assert.equal((await fetchLLMModels()).webSearchFees, undefined);
+
+  // The snapshot records no fee (decision 9c's rule, for the same reason).
+  reset();
+  stubFetch(() => ({ status: 503 }));
+  const snapshot = await fetchLLMModels();
+  assert.equal(snapshot.provenance.tier, 2);
+  assert.equal(snapshot.webSearchFees, undefined);
+  assert.equal(snapshot.webSearchFeesVerifiedAt, undefined);
+});
+
 test("the snapshot holds no copy of the site's retirement table", () => {
   // The table is kept by hand on the site and published on its rows. A copy
   // here would age in silence, which is the one way a notice becomes wrong.

@@ -26,7 +26,7 @@
  * been read and either carried here or decided against.
  */
 export const SYNCED_SITE_SCHEMAS = {
-  "/api/llm-models": "2.8",
+  "/api/llm-models": "2.9",
   "/api/pricing": "1.3",
   "/api/model-hosts": "1.0",
   "/api/price-changes": "1.0",
