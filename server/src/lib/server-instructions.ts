@@ -48,6 +48,7 @@ export const SERVER_INSTRUCTIONS = [
     "history is not thereby unsold, safe or unchanged, and an instance missing from a compute catalogue " +
     "the answer calls incomplete is not thereby unavailable. A failed read is an error, not an empty result.",
   "- A price move with no label is not established as a repricing by the model's maker.",
+  "- A web search line states its basis; a line not counted is not zero, and the fee is the maker's own API's.",
   "- The break-even between an API and rented capacity assumes no throughput and no operations cost: each " +
     "break-even states the throughput it requires, and a measured throughput can be passed in.",
   "- A figure derived from these answers is not one of OptimToken's: it is the arithmetic of whoever derived it.",

@@ -75,6 +75,9 @@ const PASS_THROUGH = new Set([
   "savingsPlan3yrSavingsPct",
   "reserved1yrSavingsPct",
   "reserved3yrSavingsPct",
+  // estimate-llm-cost's web search lines: the caller's own count, echoed as
+  // passed. A number of searches, not a currency amount.
+  "searchesPerRequest",
 ]);
 
 /** Every field name declared in the output schemas. */

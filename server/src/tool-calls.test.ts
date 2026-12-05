@@ -123,21 +123,35 @@ const MOVES = [
   },
 ];
 
+/** The site's web search fee table (schema 2.9), cut down to the cases. */
+const WEB_SEARCH_FEES = [
+  { provider: "Anthropic", unit: "search", feePer1000: 10, contentTokens: "billed-as-input" },
+  {
+    provider: "OpenAI", unit: "search-action", feePer1000: 10, contentTokens: "billed-as-input",
+    exceptions: { "GPT-4o-mini": { unit: "search-action", feePer1000: 10, contentTokens: "fixed", fixedContentTokens: 8000 } },
+  },
+  {
+    provider: "Google", unit: "search-query", feePer1000: 14, contentTokens: "not-billed",
+    exceptions: { "Gemini 3.1 Pro Preview": "unknown" },
+  },
+];
+
 /** What the stub does next: flipped by the tests that need the site to fail. */
-const site = { archiveDown: false };
+const site = { archiveDown: false, modelsDown: false };
 
 function siteAnswer(url: URL): { status: number; body: unknown } {
   const ids = url.searchParams.getAll("id");
   switch (url.pathname) {
     case "/api/llm-models":
+      if (site.modelsDown) return { status: 503, body: { error: "unavailable" } };
       return {
         status: 200,
         body: {
           models: CATALOGUE,
           meta: {
-            schemaVersion: "2.8", total: CATALOGUE.length, catalogTotal: 300, source: "openrouter",
+            schemaVersion: "2.9", total: CATALOGUE.length, catalogTotal: 300, source: "openrouter",
             timestamp: "2026-11-28T09:00:00.000Z", eloAsOf: "2026-11-20", hostPricingAsOf: "2026-11-27",
-            deprecationsVerifiedAt: "2026-11-20",
+            deprecationsVerifiedAt: "2026-11-20", webSearchFees: WEB_SEARCH_FEES, webSearchFeesVerifiedAt: "2026-12-05",
           },
         },
       };
@@ -749,6 +763,148 @@ test("a price archive that cannot be read is an error, never a quiet week", asyn
   await allRefused("upstream-unavailable", [
     ["track-llm-price-changes", {}, a => assert.match(a.text, /No move is reported: that is not "nothing moved"\./)],
     ["track-llm-price-changes", { models: ["GPT-5.5"] }, a => assert.match(a.text, /that is not "the price never changed"/)],
+  ]);
+});
+
+// ── Web search (0.16.0) ─────────────────────────────────────────────
+
+/** The issue's example shape: 6,000 in, 3,000 out, 100,000 requests a month. */
+const AGENT = { customInputTokens: 6000, customOutputTokens: 3000, monthlyVolume: 100_000 };
+const searchOf = (a: Answer, i = 0) => a.data.modelCosts[i].costs[0].search;
+
+test("web search: the cases of the issue's acceptance table", async () => {
+  // Claude Sonnet 5.5 is $3 / $15 in this stub: $0.018 + $0.045 = $0.063 a request.
+  await allAnswer([
+    ["estimate-llm-cost", { modelName: "Claude Sonnet 5.5", ...AGENT, searchesPerRequest: 2, tokensPerSearch: 10_700 }, a => {
+      const cost = a.data.modelCosts[0].costs[0];
+      assert.equal(cost.monthly, 6_300, "monthly stays the cost of the caller's own tokens");
+      const s = cost.search;
+      assert.equal(s.unit, "search");
+      assert.equal(s.feeBasis, "site");
+      assert.equal(s.feePer1000, 10);
+      assert.equal(s.feeMonthly, 2_000);
+      assert.equal(s.tokensBasis, "caller-supplied");
+      assert.equal(s.addedInputTokensPerRequest, 21_400);
+      assert.equal(s.tokenCostMonthly, 6_420);
+      assert.equal(s.monthlyWithSearch, 14_720);
+      assert.equal(s.monthlyOptimizedWithSearch, 14_720, "no lever was supplied, and none applies to the search lines");
+      assert.equal(s.complete, true);
+      assert.equal(a.data.webSearchFeesVerifiedAt, "2026-12-05");
+      assert.ok(!("webSearchFeesVerifiedAt" in a.data.provenance), "the date is this tool's field, not provenance's");
+      assert.match(a.text, /web search, 2 searches per request:/);
+      assert.match(a.text, /fee: \$10 per 1,000 searches \(the fee of Anthropic's own API for its built-in search, from OptimToken's fee table, verified 2026-12-05/);
+      assert.match(a.text, /with search: \$0\.147\/req → \$14\.7K\/mo/);
+      assert.match(a.text, /no discount applies to the search lines/);
+    }],
+    ["estimate-llm-cost", { modelName: "Claude Sonnet 5.5", ...AGENT, searchesPerRequest: 2 }, a => {
+      const s = searchOf(a);
+      assert.equal(s.feeMonthly, 2_000);
+      assert.equal(s.tokensBasis, "none-supplied");
+      assert.ok(!("tokenCostMonthly" in s) && !("tokensPerSearch" in s));
+      assert.equal(s.complete, false);
+      assert.match(a.text, /no tokensPerSearch was supplied, and tokens not counted are not zero/);
+      assert.match(s.summary, /not counted: no tokensPerSearch was supplied/);
+    }],
+    ["estimate-llm-cost", { modelName: "Claude Sonnet 5.5", ...AGENT, searchesPerRequest: 2, tokensPerSearch: 10_700, searchFeePer1000: 5 }, a => {
+      const s = searchOf(a);
+      assert.equal(s.feeMonthly, 1_000);
+      assert.equal(s.feeBasis, "caller-supplied");
+      assert.equal(s.unit, "caller-defined");
+      assert.ok(!("webSearchFeesVerifiedAt" in a.data), "no fee of the site's was used");
+    }],
+    ["estimate-llm-cost", { modelName: "Grok 4.5", ...AGENT, searchesPerRequest: 2, tokensPerSearch: 10_700 }, a => {
+      const s = searchOf(a);
+      assert.equal(s.feeBasis, "not-known");
+      for (const field of ["feePer1000", "feePerRequest", "feeMonthly"]) assert.ok(!(field in s), `${field} is present`);
+      assert.equal(s.tokenCostMonthly, 6_420);
+      assert.match(a.text, /OptimToken's fee table has no web search fee for xAI; a fee not known is not a fee of zero/);
+    }],
+    ["estimate-llm-cost", { modelName: "GPT-4o-mini", ...AGENT, searchesPerRequest: 1 }, a => {
+      const s = searchOf(a);
+      assert.equal(s.tokensBasis, "maker-fixed");
+      assert.equal(s.tokensPerSearch, 8_000);
+      assert.equal(s.unit, "search-action");
+      assert.equal(s.complete, true);
+    }],
+    ["estimate-llm-cost", { modelName: "Gemini 2.5 Pro", ...AGENT, searchesPerRequest: 2, tokensPerSearch: 10_700 }, a => {
+      const s = searchOf(a);
+      assert.equal(s.tokensBasis, "maker-not-billed");
+      assert.equal(s.tokenCostMonthly, 0);
+      assert.equal(s.suppliedTokensPerSearch, 10_700);
+      assert.match(a.text, /the 10,700 tokens per search supplied are not used for this model/);
+    }],
+    ["estimate-llm-cost", { modelName: "Gemini 3.1 Pro Preview", ...AGENT, searchesPerRequest: 1, tokensPerSearch: 5000 }, a => {
+      assert.equal(searchOf(a).feeBasis, "not-known");
+      assert.match(a.text, /records the web search fee of Gemini 3\.1 Pro Preview as not known/);
+    }],
+    // The levers keep applying to the caller's own tokens only.
+    ["estimate-llm-cost", { modelName: "Claude Sonnet 5.5", ...AGENT, cacheHitRate: 0.6, searchesPerRequest: 2, tokensPerSearch: 10_700 }, a => {
+      const cost = a.data.modelCosts[0].costs[0];
+      const s = cost.search;
+      assert.ok(cost.monthlyOptimized < cost.monthly);
+      assert.equal(
+        Math.round((s.monthlyWithSearch - s.monthlyOptimizedWithSearch) * 100),
+        Math.round((cost.monthly - cost.monthlyOptimized) * 100),
+      );
+    }],
+    // Spelled as models send it.
+    ["estimate-llm-cost", { modelName: "Claude Sonnet 5.5", ...AGENT, searches_per_request: "2" }, a => assert.equal(searchOf(a).searchesPerRequest, 2)],
+    // Without the arguments nothing changes: no search field at all.
+    ["estimate-llm-cost", { modelName: "Claude Sonnet 5.5", ...AGENT }, a => {
+      assert.ok(!("search" in a.data.modelCosts[0].costs[0]));
+      assert.doesNotMatch(a.text, /web search/);
+    }],
+  ]);
+});
+
+test("web search arguments are refused without a count, or without a custom shape", async () => {
+  await allRefused("invalid-arguments", [
+    ["estimate-llm-cost", { modelName: "Claude Sonnet 5.5", useCasePreset: "agentWorkflow", searchesPerRequest: 2 }, a => {
+      assert.match(a.text, /need both customInputTokens and customOutputTokens/);
+      assert.doesNotMatch(a.text, /need searchesPerRequest/);
+    }],
+    ["estimate-llm-cost", { modelName: "Claude Sonnet 5.5", tokensPerSearch: 10_700 }, a => {
+      assert.match(a.text, /they need searchesPerRequest, the number of searches per request: no count is assumed/);
+      assert.match(a.text, /customInputTokens and customOutputTokens/);
+    }],
+    ["estimate-llm-cost", { modelName: "Claude Sonnet 5.5", ...AGENT, searchFeePer1000: 5 }, a => {
+      assert.match(a.text, /need searchesPerRequest/);
+      assert.doesNotMatch(a.text, /customInputTokens/);
+    }],
+  ]);
+  await allRefused("input-validation", [
+    ["estimate-llm-cost", { modelName: "Claude Sonnet 5.5", ...AGENT, searchesPerRequest: 0 }],
+    ["estimate-llm-cost", { modelName: "Claude Sonnet 5.5", ...AGENT, searchesPerRequest: 1, tokensPerSearch: 1.5 }],
+    ["estimate-llm-cost", { modelName: "Claude Sonnet 5.5", ...AGENT, searchesPerRequest: 1, searchFeePer1000: -1 }],
+  ]);
+  await allRefused("unknown-argument", [
+    ["estimate-llm-cost", { modelName: "Claude Sonnet 5.5", ...AGENT, searches: 2 }, a =>
+      assert.match(a.text, /takes searchesPerRequest \(web searches billed per request, an average allowed\)/)],
+    ["estimate-llm-cost", { modelName: "Claude Sonnet 5.5", ...AGENT, searchesPerRequest: 2, searchCost: 10 }],
+  ]);
+});
+
+test("web search on the snapshot: no fee is known, and the text says the snapshot carries none", async t => {
+  const { resetLLMModelCache } = await import("./lib/llm-models.js");
+  resetLLMModelCache();
+  site.modelsDown = true;
+  t.after(() => {
+    site.modelsDown = false;
+    resetLLMModelCache();
+  });
+  await allAnswer([
+    ["estimate-llm-cost", { modelName: "Claude", ...AGENT, searchesPerRequest: 2, tokensPerSearch: 10_700 }, a => {
+      assert.equal(a.data.provenance.tier, 2);
+      assert.ok(a.data.modelCosts.length > 0);
+      for (const entry of a.data.modelCosts) {
+        const s = entry.costs[0].search;
+        assert.equal(s.feeBasis, "not-known");
+        assert.ok(!("feeMonthly" in s));
+        assert.equal(s.tokensBasis, "caller-supplied");
+      }
+      assert.match(a.text, /the snapshot that served this answer carries no web search fee/);
+      assert.ok(!("webSearchFeesVerifiedAt" in a.data));
+    }],
   ]);
 });
 

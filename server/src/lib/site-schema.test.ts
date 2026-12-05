@@ -49,9 +49,9 @@ test("another version is reported once per endpoint and version, naming both", (
   resetSiteSchemaNotes();
 
   // The memo is refetched every 15 minutes: one line, not one per fetch.
-  for (let i = 0; i < 3; i += 1) noteSiteSchema("/api/llm-models", "2.9");
+  for (let i = 0; i < 3; i += 1) noteSiteSchema("/api/llm-models", "2.10");
   assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /\/api\/llm-models answers under schema 2\.9/);
+  assert.match(warnings[0], /\/api\/llm-models answers under schema 2\.10/);
   assert.match(warnings[0], new RegExp(`last read against ${SYNCED_SITE_SCHEMAS["/api/llm-models"].replace(".", "\\.")}`));
 
   // A further bump, and another endpoint, are each their own line.

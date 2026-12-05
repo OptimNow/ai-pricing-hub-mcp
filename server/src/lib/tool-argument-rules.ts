@@ -54,6 +54,16 @@ export const TOOL_ARGUMENT_RULES: Record<string, ArgumentRules> = {
         ["volumepreset", "volume"],
         "estimate-llm-cost takes monthlyVolume, a number of requests a month.",
       ],
+      [
+        // A count with no "per request" may be per month or per session, and a
+        // cost may be a fee or a total: none has one reading (0.16.0).
+        [
+          "searches", "websearches", "websearch", "numsearches", "searchcount", "searchespermonth",
+          "searchcost", "searchfee", "websearchfee", "websearchcost", "searchprice",
+        ],
+        "estimate-llm-cost takes searchesPerRequest (web searches billed per request, an average allowed), " +
+          "tokensPerSearch and searchFeePer1000 (USD per 1,000 searches), with customInputTokens and customOutputTokens.",
+      ],
     ],
   },
   "compare-models-side-by-side": {
