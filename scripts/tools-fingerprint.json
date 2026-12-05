@@ -5,7 +5,7 @@
     "compare-llm-models": "6f9791cb092d6c637f11bfa4f02700874df33c95a6bf37a54b5090309877fbdb",
     "compare-model-hosts": "5a58826724c8bf81ee1fde9a8f201705c41313ba49f59adb4d6d4746457ab860",
     "compare-models-side-by-side": "5641fd0eef6f2539048d46909282e4bed37f4c983c9526f71fc0e18a5ab37a9e",
-    "estimate-llm-cost": "7bdeeb73d5f9247d440a8eed5f4703730a71a518512a15b00ce369312e870d71",
+    "estimate-llm-cost": "782fec8b319374d856a7b8f7f29abfb661b6b2d547e7be9a387cd49fdcd2ad72",
     "estimate-self-hosting-breakeven": "c1077708fe383316a4586011b282373eca3973a18f83ff82da96462ff3444906",
     "recommend-llm-model": "57cdeabc0c48208f7870527af61c7a3724467d6693a9f063830514d29d6cde4f",
     "track-llm-price-changes": "96742b033831f038e9c50e1638c340f6c416d44bad11e37b493ec579a120d575"

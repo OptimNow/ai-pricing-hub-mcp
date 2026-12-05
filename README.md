@@ -47,7 +47,7 @@ The path is `/mcp`. Then ask a question in plain words:
 | What is on the market? | About 300 models, filtered and sorted on price, quality (Arena ELO), efficiency and capabilities. Each one says whether its weights are published. | `compare-llm-models` |
 | Which model should we start on? | A ranked top 3 for your workload and your constraints (budget, minimum quality, capability), with the evidence for each. Models whose maker has announced their retirement are left out and counted. | `recommend-llm-model` |
 | How do these 2 to 4 models compare? | The named models side by side across 8 workload profiles, at list price and at the optimized price. | `compare-models-side-by-side` |
-| What will this cost us per month? | Cost per request and per month for your volume and your token counts, with what caching and batch pricing change, and whether they apply. | `estimate-llm-cost` |
+| What will this cost us per month? | Cost per request and per month for your volume and your token counts, with what caching and batch pricing change, and whether they apply. For an agent that searches the web, the search fee and the tokens the results add, from your count of searches. | `estimate-llm-cost` |
 | Where do we buy it? | Every host that sells a model, the cheapest, the dearest and the model maker's own rate, and your workload costed at each. It says when the cheap host serves a quantized build. | `compare-model-hosts` |
 | Did the price just move? | The models whose price moved by 1% or more in the last 7 days, before and after, with the effect on your monthly bill. Or the price history of a named model. | `track-llm-price-changes` |
 | What should we run it on? | Linux instance rates across AWS, Azure, GCP, OCI, OVH, DigitalOcean and Alibaba in 4 regions: on demand, spot, and 1-year and 3-year commitments with what each saves. | `compare-compute-pricing` |
@@ -69,6 +69,7 @@ And detailed ones:
 - *"Who sells Llama 3.3 70B, and what would a coding workload cost at the cheapest host?"*
 - *"Which of this week's price moves are real price changes rather than a change of the host quoted?"*
 - *"At what monthly volume does renting an AWS g6e.12xlarge cost the same as paying the API for Llama 3.3 70B?"*
+- *"Our agent on Claude Sonnet 5.5 sends 6,000 tokens and gets 3,000 back, 100,000 times a month, with two web searches of about 10,000 tokens each. What does it cost, searches included?"*
 
 ---
 

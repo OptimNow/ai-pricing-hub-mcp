@@ -332,6 +332,7 @@ ai-pricing-hub-mcp/
 │       │   ├── compute-categories.ts # Instance category, processor, use cases: the site's file, copied whole
 │       │   ├── azure-size-name.ts    # How an Azure size name reads; port of the site's parser
 │       │   ├── self-hosting.ts       # Break-even between an API and a rented fleet. Not a port
+│       │   ├── search-cost.ts        # Web search: the site's fee table, the fee and result-token lines. Not a port
 │       │   ├── server-instructions.ts # What the server tells the calling model when it connects
 │       │   ├── site-schema.ts        # The site's schema versions this server was read against
 │       │   └── *.test.ts             # capabilities, compute-categories, compute-rates, data-sources, deprecation, host-prices, http, llm-business-metrics, model-hosts, output-schema, price-changes, public-url, self-hosting, server-instructions
@@ -1006,7 +1007,8 @@ an outlier listing, and every text block labels both. Tiers 2 and 3 cannot
 compute either; the snapshot keeps the flags it was taken with. `deprecation`
 (schema 2.8) is carried the same way, on tier 1 only: the snapshot does not keep
 it. `hostPricing` and `openRouterId` travel beside the rows, not on them
-(decision 9b in `CLAUDE.md`).
+(decision 9b in `CLAUDE.md`), and so does `meta.webSearchFees` (schema 2.9),
+which only `estimate-llm-cost` reads (see "Web search" under Data Flow).
 
 Three things keep the two honest:
 
@@ -1026,7 +1028,7 @@ Three things keep the two honest:
   scores, 3 badges, 17 openness buckets. After: none.
 - `npm run refresh-fallback` re-snapshots the static model list from `https://optimtoken.optimnow.io/api/llm-models` into the `LLM-FALLBACK-START/END` markers in `server/src/data/pricing-data.ts`. It refuses to write on a collapsed catalogue, and re-derives the price tier for any row still carrying the retired `Open Weights` category (a deployment on schemaVersion 1.0). It moves `dataLastUpdated`, and `llmEloAsOf` to the site's `meta.eloAsOf`, the date of the Arena scores on the rows. The static compute rows have their own date, `computeDataLastUpdated`, and their own script.
 - `npm run refresh-compute-fallback` (0.11.0) rewrites the figures of the 137 static compute rows, the ones served when the site cannot be reached at all. Nobody had re-snapshotted them since 2026-03-06: on 2026-11-12, 96 of the 137 differed from what the site itself serves for a provider it cannot read, on-demand rates by up to 69% and savings-plan rates by up to 28%. Each row is read from the live catalogue (`?region=us-east&os=Linux`, the URL this server and the compute page share) when it lists the instance type, 118 rows that day, and otherwise from the site's own static catalogue in its checkout, 19 rows (16 GCP types and 3 DigitalOcean sizes the site only serves while it cannot read the provider). The sample and its section comments are kept: a row is added or removed by hand. The script refuses an answer in which a provider was not read live, because that answer holds the site's static rows in place of today's prices, and a test holds every row to the one layout the script recognises.
-- **`SYNCED_SITE_SCHEMAS` in `lib/site-schema.ts`** (0.11.0) is the schema version of each of the four endpoints this server was last read against: `/api/llm-models` 2.8, `/api/pricing` 1.3, `/api/model-hosts` 1.0, `/api/price-changes` 1.0. The site bumps a version with every field it adds or whose meaning it changes (2.4 changed what `Reasoning` means, 2.5 removed `Code`); this server recorded the version it was served and compared it with nothing, so each bump was followed by hand on the day someone noticed. Now `check-parity` fails when an entry differs from the site's constants (`src/lib/api-schema-versions.ts`) or from what the live endpoints answer, which on the site's schedule turns a bump into an issue, and each reader logs once per process when the versions differ (`noteSiteSchema`). The answer is still served: the coercions refuse what they cannot read, row by row, and a version this server has not seen is not evidence that its prices are wrong. Move an entry only when the change behind the new version has been read and either carried or decided against.
+- **`SYNCED_SITE_SCHEMAS` in `lib/site-schema.ts`** (0.11.0) is the schema version of each of the four endpoints this server was last read against: `/api/llm-models` 2.9 (since 0.16.0, the web search fee table), `/api/pricing` 1.3, `/api/model-hosts` 1.0, `/api/price-changes` 1.0. The site bumps a version with every field it adds or whose meaning it changes (2.4 changed what `Reasoning` means, 2.5 removed `Code`); this server recorded the version it was served and compared it with nothing, so each bump was followed by hand on the day someone noticed. Now `check-parity` fails when an entry differs from the site's constants (`src/lib/api-schema-versions.ts`) or from what the live endpoints answer, which on the site's schedule turns a bump into an issue, and each reader logs once per process when the versions differ (`noteSiteSchema`). The answer is still served: the coercions refuse what they cannot read, row by row, and a version this server has not seen is not evidence that its prices are wrong. Move an entry only when the change behind the new version has been read and either carried or decided against.
 
 Before adding LLM business logic here, check whether `cloud-sparkle-compare` already has it and port rather than reinvent.
 
@@ -1452,6 +1454,94 @@ site gains a break-even calculator, port it here rather than keep two.
 carries `provenance` (API prices) and `computeProvenance` (instance rates). The
 compute notice lists every provider's static columns; it leads the text only on
 a fallback tier or when one of them belongs to the instance's own provider.
+
+### Web search: the fee and the result tokens (0.16.0)
+
+`estimate-llm-cost` priced tokens and nothing else. An agent that searches the
+web pays two more lines: the maker's fee per search, and the input tokens of
+what each search returns. Issue #102 measured the gap on Claude Sonnet 5.5,
+6,000 tokens in and 3,000 out, 100,000 requests a month, two searches per
+request: $4,200 of tokens, plus $4,280 for the results (2 x 10,700 tokens, one
+published measurement: indicative) and $2,000 of fees, $10,480 in all, 2.5
+times the estimate. Nothing in the answer said so.
+
+**The fee is the site's.** Since its schema 2.9 the site publishes in `meta` of
+`/api/llm-models` a small hand-verified table, `webSearchFees`, dated by
+`webSearchFeesVerifiedAt`: one entry per maker for its own API, with the unit
+billed (`search`, `search-action`, `search-query`, and `grounded-prompt` on one
+Gemini model, so the unit is read as a word, not from a closed list), the fee
+per 1,000 units, how the returned content is billed (`billed-as-input`,
+`fixed` with `fixedContentTokens`, or `not-billed`), and exceptions keyed by
+exact catalogue name, each with its own terms or `unknown`. On 2026-12-05:
+Anthropic, OpenAI and Google. `lib/search-cost.ts` reads it
+(`coerceWebSearchFees`); anything it cannot read leaves the fee not known: an
+entry with unreadable terms is dropped, an exception with unreadable terms is
+`unknown`, two entries for one maker drop both. The table travels beside the
+rows (`LLMFetchResult.webSearchFees`), not in `provenance`, whose schema every
+LLM tool shares, so only this tool's definition changed. The snapshot records
+no fee, as it records no retirement notice.
+
+**Three arguments**, all optional: `searchesPerRequest` (fractions allowed: an
+average over requests), `tokensPerSearch`, and `searchFeePer1000`, the caller's
+own fee (a separate search API, a negotiated rate). Decided on 2026-12-05 by
+the owner:
+
+- **D1.** Custom token shape only, like `cacheHitRate`: with a preset, or
+  without a count, the call is refused (`invalid-arguments`), and the refusal
+  names what to pass.
+- **D2.** The search lines are added unchanged to the list total and to the
+  optimized total, and the text says no discount applies to them: results are
+  new content on every call, and whether a built-in search runs through a
+  batch API was not read. `cacheHitRate` keeps applying to the caller's own
+  input only.
+- **D4.** One release, after the site's table: a second definition change
+  later would cost a second round of approvals on claude.ai.
+
+**What it refuses to assume**, as the break-even does (decision 11):
+
+- **A count of searches, or the tokens one adds.** No default. Without
+  `tokensPerSearch` the token line is absent (`tokensBasis` `none-supplied`,
+  `complete` false) and the text says the tokens are not counted, which is not
+  zero. The exceptions are price-list facts: a block the maker bills per
+  search whatever was returned (`maker-fixed`: 8,000 tokens on GPT-4o-mini and
+  GPT-4.1 Mini), or the maker's statement that it bills none for its own tool
+  (`maker-not-billed`, Google). Then a `tokensPerSearch` the caller passed is
+  not used, and the answer says so (`suppliedTokensPerSearch`). With the
+  caller's own fee the search is another product, and its tokens are the
+  caller's.
+- **A fee.** A maker with no entry, a model marked `unknown`, the snapshot, and
+  a site deployment before 2.9 leave the fee out (`feeBasis` `not-known`, no fee
+  field, never 0), each with its own sentence. The fee is the maker's own API's:
+  the text says the model bought from another host may have no such tool or
+  another fee.
+
+**What the answer gains.** Per cost entry, `search`: the unit, the count, both
+lines with their basis, the totals with search (list and optimized), `complete`
+and a `summary` that holds the same facts as the text (decision 1b).
+`perRequest` and `monthly` keep their meaning: the caller's own tokens. At the
+top level, `webSearchFeesVerifiedAt` when a fee of the site's was used. One
+sentence joined the server instructions. Names a model may send instead
+(`searches`, `searchCost`...) are refused with a note that names the three
+arguments: none has one reading (per request or per month, a fee or a total).
+They were chosen by hand, not from a replay.
+
+**Not a port.** The site has no counterpart, so `check-parity` does not cover
+it; `lib/search-cost.test.ts` and the web search cases of `tool-calls.test.ts`
+hold it. Not verified: whether each maker's search runs through its batch API,
+and whether a built-in search exists, and at what fee, when the same model is
+bought from another host.
+
+**Acceptance, 2026-12-05**, a local build of 0.16.0 against the live site
+(schema 2.9, table verified 2026-12-05), Claude Sonnet 5.5 at $2 / $10: the
+issue's example gave `monthly` 4,200 unchanged, the token line 4,280, the fee
+line 2,000 (`site`), 10,480 with search, `complete` true. Without
+`tokensPerSearch`: the fee line only, `complete` false. With
+`searchFeePer1000` 5: 1,000, `caller-supplied`, unit `caller-defined`. Grok
+4.5 (xAI has no entry): the token line only, `not-known`, no fee field.
+GPT-4o-mini, one search: 8,000 tokens, `maker-fixed`. A preset with a count,
+and `tokensPerSearch` alone: refused. Site unreachable: tier 2, `not-known`,
+"the snapshot that served this answer carries no web search fee". `tools/list`:
+one hash differs from 0.15.1, `estimate-llm-cost`.
 
 ### What moved: `track-llm-price-changes` (0.9.0)
 
