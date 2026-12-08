@@ -465,6 +465,23 @@ whether any sat behind an opt-in, which is the first thing to read when a probe
 calls no tool.
 The cycle log is in the battery's README.
 
+Who edits the battery and who runs it. A session works in a git worktree, and a
+hook refuses any write outside it, so no session can edit the battery in the
+owner's checkout. It edits a copy in its own `pipeline/probes/` (the exclusion
+in `.git/info/exclude` covers every worktree) and gives the owner one
+`Copy-Item` line to bring it back. Before this was written in `CLAUDE.md`
+(rule 1d, 2026-12-07), the hook refused an edit of the owner's copy on
+2026-11-20, 2026-11-21 and 2026-12-05, and the owner copied the battery by
+hand three times. A cycle is started by the owner, with the line the session
+writes for each half, from an ordinary terminal or the app's Run button; the
+session then reads `out/<tag>/` itself. The battery is meant to draw on the
+monthly API credit of the owner's plan, which does not cover a run started by
+a Claude Code session, so `run.mjs` refuses one by default (`--billing
+credits`; `node run.mjs --check billing` runs nothing). The owner decided this
+on 2026-11-22, after every run launched from a session had failed for want of
+credit. On 2026-12-05 a release session named the probes as a manual step
+without writing the lines, and the owner had to ask for them.
+
 ### Deployment
 
 ```bash
