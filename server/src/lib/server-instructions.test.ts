@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { SERVER_INSTRUCTIONS, SERVER_INSTRUCTIONS_MAX_LENGTH } from "./server-instructions.js";
+import { hostFootnote } from "./host-prices.js";
 
 /**
  * The instructions are prose a model reads once per connection. Nothing at
@@ -19,6 +20,19 @@ test("the instructions fit this server's budget", () => {
     SERVER_INSTRUCTIONS.length <= SERVER_INSTRUCTIONS_MAX_LENGTH,
     `${SERVER_INSTRUCTIONS.length} characters, the budget is ${SERVER_INSTRUCTIONS_MAX_LENGTH}`,
   );
+});
+
+test("the line on resellers and applications restates what the host footnote prints", () => {
+  // 0.16.2. Claude Code reads these instructions and the JSON, claude.ai the
+  // text (decision 1b): the text half carries the same two facts in the host
+  // footnote. The instructions restate a tool's text; they add nothing of their own.
+  assert.match(
+    SERVER_INSTRUCTIONS,
+    /- Prices are the sellers' own rates, without a reseller's fee or an application's credit, seat or subscription price\./,
+  );
+  const footnote = hostFootnote("2026-12-09");
+  assert.match(footnote, /A router or marketplace that resells it, against prepaid credits for one, can charge a fee on top/);
+  assert.match(footnote, /an application built on the model has a credit, seat or subscription price of its own/);
 });
 
 test("the server sends them when a client connects", () => {

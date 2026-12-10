@@ -51,6 +51,7 @@ export const SERVER_INSTRUCTIONS = [
   "- A web search line states its basis; a line not counted is not zero, and the fee is the maker's own API's.",
   "- The break-even between an API and rented capacity assumes no throughput and no operations cost: each " +
     "break-even states the throughput it requires, and a measured throughput can be passed in.",
+  "- Prices are the sellers' own rates, without a reseller's fee or an application's credit, seat or subscription price.",
   "- A figure derived from these answers is not one of OptimToken's: it is the arithmetic of whoever derived it.",
 ].join("\n");
 
@@ -58,7 +59,9 @@ export const SERVER_INSTRUCTIONS = [
  * This server's own budget, in characters. The text is paid for in the context
  * of every conversation the connector is enabled in, and a host cuts what runs
  * past its limit without saying so: Claude Code documents 4,096 characters for
- * server instructions (code.claude.com/docs/en/mcp, read 2026-11-12). Half of
- * that leaves room for a host that is stricter.
+ * server instructions (code.claude.com/docs/en/mcp, read 2026-11-12). About
+ * half of that leaves room for a host that is stricter. It was 2,000 until
+ * 0.16.2, when the line on resellers and applications took the text to 2,078:
+ * 100 more characters, against rewording lines the probe battery had measured.
  */
-export const SERVER_INSTRUCTIONS_MAX_LENGTH = 2_000;
+export const SERVER_INSTRUCTIONS_MAX_LENGTH = 2_100;
