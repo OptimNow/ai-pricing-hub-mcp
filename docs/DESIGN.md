@@ -1448,7 +1448,21 @@ nothing else.
   the tool's total, which rests on $0.10. The model line now prints both rates
   when the row carries them (`listRates()`): "(Input: $2/1M, Output: $10/1M,
   Cache read: $0.1/1M, Cache write: $2.5/1M)". This is text only, like the
-  rest of 0.16.2. It is probed on K01's text half before release.
+  rest of 0.16.2.
+- **Probes, cycle c13 (2026-12-11).** K01 and A04 on the text half of the
+  local build, 4 runs each, $0.19. One K01 answer in four looked the rates up
+  on the web, against three in c12. The other three took the $0.10 read rate
+  and the $2.50 write rate from the tool. The one that searched gave a range
+  of $0.10 to $0.20 from blogs. All four A04 answers named the $0.10 read rate
+  when they suggested caching, where the c12 ones named no cache rate. One
+  condition was not c12's. A read of the site timed out (the body did not
+  finish within 15 seconds), so the whole cycle was served from the snapshot
+  of 2026-12-07, and every text opened with the stale-pricing warning. The
+  snapshot holds the same rates as the site. A warning that prices may have
+  moved pushes the model toward the web, not away from it. The scorer passed
+  all 8 runs, where c12 failed two K01 answers for undated prices. The warning
+  dates every price, so that pass is not counted as a gain. Eight runs show a
+  direction; they are not a measurement.
 
 ### Retirement notices (0.8.0)
 
