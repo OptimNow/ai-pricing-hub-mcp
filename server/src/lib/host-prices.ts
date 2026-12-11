@@ -159,15 +159,13 @@ export function provenanceExplanation(provenance: PriceProvenance, summary: Host
 /**
  * Models whose "model maker" row is NOT the maker's standard rate, keyed by
  * the upstream (OpenRouter) id, so no sentence may quote that row as the
- * maker's price. On these two, the untagged `openai` row is OpenAI's flex
- * tier and the standard rate sits under a service tier the site sets aside.
- * The API does not flag it: the site keeps the list in its reader, and this
- * is that list.
+ * maker's price. The API does not flag it: the site keeps the list in its
+ * reader, and this is that list. Its only entries were GPT-5.6 Sol and Sol
+ * Pro, whose untagged `openai` row was OpenAI's flex tier from 30 Aug to
+ * 14 Oct 2026. Empty since 11 Dec 2026, on the site as here, when that row
+ * read OpenAI's standard $5/$30.
  */
-export const MAKER_ROW_NOT_STANDARD_RATE: ReadonlySet<string> = new Set([
-  "openai/gpt-5.6-sol",
-  "openai/gpt-5.6-sol-pro",
-]);
+export const MAKER_ROW_NOT_STANDARD_RATE: ReadonlySet<string> = new Set<string>();
 
 // ── This server's own ────────────────────────────────────────────────
 
@@ -237,21 +235,25 @@ export interface ModelHostPricing {
  * The exception bites only while the row DIFFERS from the quoted price. For
  * the ids in MAKER_ROW_NOT_STANDARD_RATE the site pins the quoted price to the
  * figure it read on the maker's own page, so a maker row at that same rate is
- * the standard rate, whatever the list says. That is the state since
- * 2026-10-15: the list is kept upstream until a re-check due on 2026-11-21,
- * and on 2026-11-11 OpenAI's row for GPT-5.6 Sol read $4/$20, the quoted
- * price. Applying the list blindly made this server say that row was "known
- * not to be its standard rate" on a day when it was.
+ * the standard rate, whatever the list says. That was the state from
+ * 2026-10-15 until the list was emptied on 2026-12-11: on 2026-11-11 OpenAI's
+ * row for GPT-5.6 Sol read $4/$20, the quoted price, and applying the list
+ * blindly made this server say that row was "known not to be its standard
+ * rate" on a day when it was.
+ *
+ * `notStandard` is the list, unless a test passes its own: the real one is
+ * empty.
  */
 export function makerOffer(
   entry: ModelHostPricing | undefined,
   quoted: { input: number; output: number },
+  notStandard: ReadonlySet<string> = MAKER_ROW_NOT_STANDARD_RATE,
 ): { offer: HostOffer | null; notStandardRate: boolean } {
   const vendor = entry?.summary.vendor;
   if (!vendor) return { offer: null, notStandardRate: false };
   if (
     entry.openRouterId &&
-    MAKER_ROW_NOT_STANDARD_RATE.has(entry.openRouterId) &&
+    notStandard.has(entry.openRouterId) &&
     !matchesOffer(quoted, vendor)
   ) {
     return { offer: null, notStandardRate: true };

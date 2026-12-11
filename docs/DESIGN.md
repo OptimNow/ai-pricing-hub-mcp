@@ -1323,10 +1323,14 @@ the maker's own, spread, promotional listings), dated by
   **The exception bites only while that row differs from the quoted price**
   (`makerOffer`). The site pins the quoted price of these models to what it
   read on the maker's own page, so a maker row at that rate is the standard
-  rate. This is not a refinement for its own sake: the list is kept upstream
-  until a re-check due on 2026-11-21, the row has read $4/$20 since 15
-  October, and applied blindly the list made this tool state, on 2026-11-11,
-  that OpenAI's row "is not its standard rate" on a day when it was.
+  rate. This is not a refinement for its own sake: the list was kept upstream
+  past 15 October, when the row began to read the standard rate, and applied
+  blindly it made this tool state, on 2026-11-11, that OpenAI's row "is not its
+  standard rate" on a day when it was. **The list has been empty since
+  2026-12-11**, on the site and here in one change: OpenAI's promotional $4/$20
+  ended in early December, the site's override moved to $5/$30, and the
+  untagged `openai` row read the same. The mechanism stays, and its test passes
+  the list as it stood.
 
 Until 0.8.0 this tool could not name the hosts between the cheapest and the
 dearest, because the rows do not carry them. It now reads them from a second
