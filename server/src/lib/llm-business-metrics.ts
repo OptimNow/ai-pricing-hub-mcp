@@ -480,6 +480,26 @@ export function formatMicroCost(cost: number): string {
   return `$${cost.toFixed(3)}`;
 }
 
+/** The rates an estimate is priced from, as its text prints them beside the
+ *  model's name: list input and output, then the cache-read and cache-write
+ *  rates the row carries. Until 0.16.2 the text printed the first two only,
+ *  although an optimized cost with caching rests on the other two. In probe
+ *  cycle c12 (2026-12-10), three of four text-half answers to a caching
+ *  question looked the cache-read rate up on the web, and one put it at a
+ *  tenth of the input rate when it was a twentieth, while the JSON half read
+ *  `cachedInputPricePer1M` and `cacheWritePricePer1M` from the row (decision
+ *  1b). A rate the row does not carry is left out, as the JSON leaves it out. */
+export function listRates(
+  m: Pick<LLMModel, "inputPricePer1M" | "outputPricePer1M" | "cachedInputPricePer1M" | "cacheWritePricePer1M">,
+): string {
+  return [
+    `Input: $${m.inputPricePer1M}/1M`,
+    `Output: $${m.outputPricePer1M}/1M`,
+    m.cachedInputPricePer1M !== undefined ? `Cache read: $${m.cachedInputPricePer1M}/1M` : "",
+    m.cacheWritePricePer1M !== undefined ? `Cache write: $${m.cacheWritePricePer1M}/1M` : "",
+  ].filter(Boolean).join(", ");
+}
+
 /** Name the levers behind a saving — or the reason there isn't one. A 0% figure
  *  on its own reads like a bug; "not batch-eligible" reads like an answer.
  *

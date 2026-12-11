@@ -44,6 +44,7 @@ import {
   useCaseCost,
   optimizedUseCaseCost,
   formatMicroCost,
+  listRates,
   formatMonthlyBudget,
   roundPerRequestCost,
   roundMonthlyCost,
@@ -1607,7 +1608,7 @@ tool(
             : ` — no saving available (${leverSummary(c)})`) +
           (c.searchLines ? `\n${c.searchLines.join("\n")}` : "")
         );
-        return `${m.provider} ${m.model} (Input: $${m.inputPricePer1M}/1M, Output: $${m.outputPricePer1M}/1M)${listingTags(m)}\n${costLines.join("\n")}`;
+        return `${m.provider} ${m.model} (${listRates(m)})${listingTags(m)}\n${costLines.join("\n")}`;
       });
 
       return {

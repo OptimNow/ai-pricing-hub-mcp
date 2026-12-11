@@ -1426,10 +1426,29 @@ nothing else.
   $2 / $10 per 1M tokens at all five of its hosts, and Llama 3.3 70B has no
   maker API, so it would rarely say what `vsQuotedPct` and `priceSource` do
   not already.
-- **Probes.** K01 (a coding assistant's credit price against the API, with the
-  user's tokens, cache share and volume) and K02 (Llama 3.3 70B through
-  OpenRouter against the host directly) joined the battery with this change,
-  to be run on production 0.16.1 and on the branch before release.
+- **Probes, cycle c12 (2026-12-10).** K01 (a coding assistant's credit price
+  against the API, with the user's tokens, cache share and volume) and K02
+  (Llama 3.3 70B through OpenRouter against the host directly) joined the
+  battery with this change. With A04 and A05, two runs each, production 0.16.1
+  and the branch scored the same: 8/8 in the JSON half, 7/8 in the text half,
+  where the miss was K01 both times (Anthropic's prices taken from the web
+  and left undated). The new line reached the model: it is in the tool output
+  of every text-half K02 and A05 run, and one JSON-half answer restated it.
+  It changed nothing that could be measured. All 8 K02 answers, in both
+  versions, said the per-token rate is the same and the credit purchase
+  carries a fee, which the model knew from memory or searched for. All 8 K01
+  answers found the credit price equal to the uncached list price and about
+  twice the cost with caching. K02 stays as a guard, not as evidence.
+- **The cache rates in the text of `estimate-llm-cost`.** Cycle c12 found a
+  gap that was not this change's. The text printed the input and output rates,
+  while an optimized cost with caching rests on the cache-read and cache-write
+  rates, which only the JSON carried. Three of the four text-half K01 answers
+  looked the cache-read rate up on the web. Another put it at a tenth of the
+  input rate when it was a twentieth, and one quoted $0.20 from blogs beside
+  the tool's total, which rests on $0.10. The model line now prints both rates
+  when the row carries them (`listRates()`): "(Input: $2/1M, Output: $10/1M,
+  Cache read: $0.1/1M, Cache write: $2.5/1M)". This is text only, like the
+  rest of 0.16.2. It is probed on K01's text half before release.
 
 ### Retirement notices (0.8.0)
 

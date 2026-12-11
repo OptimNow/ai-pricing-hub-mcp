@@ -797,6 +797,22 @@ test("a price archive that cannot be read is an error, never a quiet week", asyn
   ]);
 });
 
+// ── Cache rates in the estimate's text (0.16.2) ─────────────────────
+
+test("estimate-llm-cost prints the cache rates its JSON carries", async () => {
+  // Probe K01's shape. In this stub the row carries a read rate (a tenth of
+  // input) and no write rate: the text says what the row says, no more.
+  await allAnswer([
+    ["estimate-llm-cost", { modelName: "Claude Sonnet 5.5", customInputTokens: 20_000, customOutputTokens: 1000, monthlyVolume: 50_000, cacheHitRate: 0.75 }, a => {
+      const row = a.data.modelCosts[0].model;
+      assert.equal(row.cachedInputPricePer1M, 0.3);
+      assert.ok(!("cacheWritePricePer1M" in row));
+      assert.match(a.text, /Anthropic Claude Sonnet 5\.5 \(Input: \$3\/1M, Output: \$15\/1M, Cache read: \$0\.3\/1M\)\n/);
+      assert.doesNotMatch(a.text, /Cache write/);
+    }],
+  ]);
+});
+
 // ── Web search (0.16.0) ─────────────────────────────────────────────
 
 /** The issue's example shape: 6,000 in, 3,000 out, 100,000 requests a month. */
