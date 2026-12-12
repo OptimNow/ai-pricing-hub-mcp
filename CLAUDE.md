@@ -42,7 +42,7 @@ A remote MCP (Model Context Protocol) server that gives an AI assistant eight re
 ### Tool 5: `compare-compute-pricing`
 - **Input:** `region` (us-east | us-west | europe | asia-pacific, default us-east) plus filters (provider, vCPUs, memory, category, processor, use case, sort). No OS filter: the tool serves Linux only, and asks the site for Linux only (`?region=<slug>&os=Linux`, the compute page's own URL, so the two share one edge entry).
 - **Output:** Filtered cloud compute instance comparison across 7 providers. Each row carries on-demand, spot and the 1- and 3-year commitment rates (savings plan / CUD, reserved) with the saving of each against on-demand (`*SavingsPct`), in the text as well as in `structuredContent`; a row with no commitment rate says so. Plus `provenance.priceTypes` — which price columns are live, which are static constants, and which are unavailable
-- **Data Source:** `GET /api/pricing` (~6,000 instances) with the 137-row static array as fallback only
+- **Data Source:** `GET /api/pricing`, one region and Linux only per request, with the 137-row static array as fallback only
 
 ### Tool 6: `compare-model-hosts`
 - **Input:** `models` (1-4 free-text names) + optional `useCasePreset` (default supportTicket) and `volumePreset`
@@ -79,7 +79,7 @@ not named. `optimizationLevers()`
 returns which of the four conditions held, and `leverSummary()` turns that into a
 sentence. A bare 0% saving reads as a bug; "this model publishes no batch rate"
 reads as an answer.
-6. **Compute pricing** comes from `GET /api/pricing` (~6,000 instances across 7 providers), with the 137-row static array in `data/pricing-data.ts` as fallback only. Category, processor and use-case enrichment is applied locally to whichever rows arrive. The tool reads a live source, so its `openWorldHint` is `true`.
+6. **Compute pricing** comes from `GET /api/pricing` (one region and Linux only per request, 7 providers), with the 137-row static array in `data/pricing-data.ts` as fallback only. Category, processor and use-case enrichment is applied locally to whichever rows arrive. The tool reads a live source, so its `openWorldHint` is `true`.
 7. **Price tier and openness are separate axes.** `category` is Frontier / Mid-tier / Budget / Image and answers "what does it cost". `openness` (derived from the licence in `openness.ts`) answers "whose hardware can run it". They used to be folded together as an "Open Weights" category, which forced every open model to give up one label to earn the other — do not reintroduce it.
 8. **The FinOps Friendly badge gates on percentiles, not fixed numbers:** top 40% on ELO, top 30% on efficiency, cheapest 70% on list price, a stable release, a price the site does not flag as an outlier listing, and no retirement notice. Ties share a rank. The tool also returns what those percentiles land on today (`finopsBadge.minElo`, `finopsBadge.maxBlendedPrice`) so the badge is auditable.
 9. **A price the site flags is labelled, never hidden.** `promotionalListing` (a temporary discounted rate) and `outlierListing` (one host's rate, input near free) arrive on the site's rows and are repeated in `structuredContent` and in every text block, with one line saying what the label means. A budget built on a promotional price rises when the promotion ends.
