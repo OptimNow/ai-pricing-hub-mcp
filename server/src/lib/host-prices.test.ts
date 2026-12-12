@@ -147,7 +147,10 @@ test("the maker's row is quoted, unless it is a discount tier under the maker's 
 });
 
 test("the maker-row exception bites only while that row differs from the quoted price", () => {
-  assert.ok(MAKER_ROW_NOT_STANDARD_RATE.has("openai/gpt-5.6-sol"));
+  // Empty since 2026-12-11, on the site as here (check-parity compares the two).
+  // The rule is held on the list as it stood, passed in.
+  assert.equal(MAKER_ROW_NOT_STANDARD_RATE.size, 0);
+  const asItStood: ReadonlySet<string> = new Set(["openai/gpt-5.6-sol", "openai/gpt-5.6-sol-pro"]);
   const sol = (vendor: { input: number; output: number }): HostPriceSummary => ({
     hosts: 3,
     cheapest: { host: "OpenAI", ...vendor },
@@ -158,19 +161,26 @@ test("the maker-row exception bites only while that row differs from the quoted 
   const quoted = { input: 4, output: 20 };
 
   // 30 Aug to 14 Oct 2026: the row under OpenAI's name was its flex tier.
-  assert.deepEqual(makerOffer({ summary: sol({ input: 2, output: 10 }), openRouterId: "openai/gpt-5.6-sol" }, quoted), {
+  const flex = sol({ input: 2, output: 10 });
+  assert.deepEqual(makerOffer({ summary: flex, openRouterId: "openai/gpt-5.6-sol" }, quoted, asItStood), {
     offer: null,
     notStandardRate: true,
   });
 
-  // Since 15 Oct the row reads the standard rate, while the id is still on the
-  // list. Saying it "is not the standard rate" would now be false.
+  // From 15 Oct the row read the standard rate, while the id was still on the
+  // list. Saying it "is not the standard rate" would then have been false.
   const now = sol(quoted);
-  assert.deepEqual(makerOffer({ summary: now, openRouterId: "openai/gpt-5.6-sol" }, quoted), {
+  assert.deepEqual(makerOffer({ summary: now, openRouterId: "openai/gpt-5.6-sol" }, quoted, asItStood), {
     offer: now.vendor,
     notStandardRate: false,
   });
   assert.equal(priceProvenance(quoted, now), "vendor");
+
+  // With the list as it is now, the maker's row is quoted as the maker's.
+  assert.deepEqual(makerOffer({ summary: flex, openRouterId: "openai/gpt-5.6-sol" }, quoted), {
+    offer: flex.vendor,
+    notStandardRate: false,
+  });
 });
 
 // ── Spread, builds, promotions ───────────────────────────────────────
