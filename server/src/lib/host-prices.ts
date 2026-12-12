@@ -307,6 +307,14 @@ export function buildsOf(offers: readonly (HostOffer | undefined)[]): string[] {
  * shown that has host data. Otherwise only the offers the site's summary names
  * are known, and the footnote must say so: a reader who sees two hosts has to
  * know there may be others in between.
+ *
+ * The line on resellers and applications (0.16.2) says what a host's rate is
+ * not: a router or marketplace can sell it with a fee on top (OpenRouter, which
+ * the rates are read through and which the platforms list names, charges one
+ * on credit purchases), and an application built on the model sells it in a
+ * unit of its own. It names no fee and no figure: neither is published by the
+ * site, and a figure kept here would age unseen (docs/DESIGN.md, "What a host's
+ * rate is not").
  */
 export function hostFootnote(asOf: string | undefined, everyHost = false): string {
   return (
@@ -318,6 +326,9 @@ export function hostFootnote(asOf: string | undefined, everyHost = false): strin
     `List prices as published${asOf ? ` on ${asOf}` : ""}, via OpenRouter. Negotiated rates, committed-use ` +
     `discounts and provisioned capacity are not shown, and cache and batch rates are not published per host: ` +
     `every cost at a host's rate is a list-price cost.\n` +
+    `Each rate is the host's own. A router or marketplace that resells it, against prepaid credits for one, ` +
+    `can charge a fee on top, and an application built on the model has a credit, seat or subscription price ` +
+    `of its own: neither is shown here.\n` +
     `The quoted price is one host's rate, kept so that models stay comparable. It is not a recommendation to buy there.`
   );
 }

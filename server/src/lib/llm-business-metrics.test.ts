@@ -19,6 +19,7 @@ import {
   sortEnrichedModels,
   formatMonthlyBudget,
   leverSummary,
+  listRates,
   optimizationAssumption,
   optimizationLevers,
   optimizedUseCaseCost,
@@ -527,6 +528,23 @@ test("a budget is given the unit it rounds into", () => {
   assert.equal(formatMonthlyBudget(450), "$450");
   assert.equal(formatMonthlyBudget(1234.5), "$1.2K");
   assert.equal(formatMonthlyBudget(0.0042), "$0.0042");
+});
+
+test("listRates prints the cache rates an optimized cost rests on, and only those the row carries", () => {
+  // Probe cycle c12 (2026-12-10): with input and output alone in the text, three
+  // of four text-half answers looked the cache-read rate up on the web.
+  // The Claude Sonnet 5.5 row of 2026-12-10: $2 in, $10 out, read $0.10, write $2.50.
+  assert.equal(
+    listRates(model({ inputPricePer1M: 2, outputPricePer1M: 10, cachedInputPricePer1M: 0.1, cacheWritePricePer1M: 2.5 })),
+    "Input: $2/1M, Output: $10/1M, Cache read: $0.1/1M, Cache write: $2.5/1M",
+  );
+  // No write rate on the row: nothing printed for it, as the JSON has no field.
+  assert.equal(
+    listRates(model({ cachedInputPricePer1M: 0.2 })),
+    "Input: $4/1M, Output: $20/1M, Cache read: $0.2/1M",
+  );
+  // Neither: the line as it was before 0.16.2.
+  assert.equal(listRates(model({})), "Input: $4/1M, Output: $20/1M");
 });
 
 test("optimizationAssumption says what share of input the optimized figure reads from cache", () => {

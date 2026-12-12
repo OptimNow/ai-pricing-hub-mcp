@@ -228,6 +228,20 @@ test("the footnote says what is not shown, and dates the prices when it can", ()
   assert.match(hostFootnote(undefined), /List prices as published, via OpenRouter\./);
 });
 
+test("the footnote says a host's rate leaves out a reseller's fee and an application's own price", () => {
+  // A buyer reads "via OpenRouter" beside an OpenRouter platform entry: the
+  // rate is the host's own, and a router selling against prepaid credits can
+  // charge on top (OpenRouter's FAQ, read 2026-12-10). An application that
+  // resells the model prices it in credits, seats or a subscription. Neither
+  // is a figure this server holds, so the sentence names none.
+  for (const footnote of [hostFootnote("2026-12-09"), hostFootnote("2026-12-09", true), hostFootnote(undefined)]) {
+    assert.match(footnote, /Each rate is the host's own\./);
+    assert.match(footnote, /A router or marketplace that resells it, against prepaid credits for one, can charge a fee on top/);
+    assert.match(footnote, /an application built on the model has a credit, seat or subscription price of its own: neither is shown here\./);
+    assert.doesNotMatch(footnote, /\d+(\.\d+)?\s?%\s?fee|fee of \$/i, "no fee figure is kept here");
+  }
+});
+
 test("the footnote stops saying hosts are missing once every host is listed", () => {
   const full = hostFootnote("2026-11-11", true);
   assert.match(full, /Every host publishing a usable rate is listed, cheapest first/);

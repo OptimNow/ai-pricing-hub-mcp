@@ -1373,6 +1373,97 @@ whether the list was read and carries its three dates.
 - **Not cached like the catalogue.** A bounded memo keyed by the set of ids,
   15 minutes. A failure is never remembered.
 
+### What a host's rate is not: a reseller's fee, an application's price (0.16.2)
+
+Prompted by a review of "Whose Revenue Is It? Tokens, Credits and Revenue
+Recognition in the Age of AI" (Ivan Makarov and David Borecky, a16z, 9
+December 2026). The article is written for AI vendors and is about revenue
+recognition. What carries over to a buyer is narrower: an application that
+resells models can price them in a unit of its own, a credit, which separates
+its price from the model's, and a marketplace or reseller can stand between
+the buyer and the host. This server holds per-token rates and instance rates,
+nothing else.
+
+- **What the host footnote of `compare-model-hosts` now says.** Each rate is
+  the host's own. A router or marketplace that resells it against prepaid
+  credits can charge a fee on top, and an application built on the model has
+  a credit, seat or subscription price of its own: neither is shown. The
+  rates are read via OpenRouter, and OpenRouter is one of the platforms the
+  site lists, so an answer that named it beside the rates read as if buying
+  there cost those rates and nothing more. OpenRouter's FAQ, read on
+  2026-12-10 (the page carries no date), says it passes the providers' prices
+  through with no markup on inference and charges a fee on credit purchases:
+  5.5% by card with a $0.80 minimum, 5% in crypto. Its BYOK page, read the
+  same day, charges 5% on use above a monthly allowance.
+- **No fee figure, and no credit table.** The sentence names no fee: the site
+  publishes none, and a figure kept here would age unseen, which is why
+  retirement notices are read from the site (decision 9c). Credit prices are
+  the same case at a larger scale: conversion tables, multipliers and plan
+  prices are set per application, kept by no one upstream, and changed
+  without notice.
+- **Both halves.** The footnote is text, which claude.ai reads. Claude Code
+  reads the JSON and the server instructions, which gain one line: "Prices are
+  the sellers' own rates, without a reseller's fee or an application's credit,
+  seat or subscription price." It restates the footnote, and
+  `server-instructions.test.ts` holds the two together. The instructions went
+  to 2,078 characters and their budget from 2,000 to 2,100, rather than
+  reword lines the probe battery had measured.
+- **Held for the grouped definition release.** One sentence for the
+  description of `estimate-llm-cost`, so that a model reading only the
+  definitions knows what a credit comparison needs: "Its prices are the
+  model's API rates: the credit, seat or subscription price of an application
+  built on a model is not among them, and comparing one with the API takes the
+  tokens behind one credit." A definition change makes claude.ai ask again
+  for every "Always allow", so it waits for the release that changes
+  definitions anyway, with the standard rate behind a promotional price and a
+  field for the notices of `alternatives`.
+- **Considered and not added.** A BYOK field: it belongs to an application or
+  a router, which this server does not model. A prepaid-credit or breakage
+  calculator: arithmetic on the buyer's own figures, with no OptimToken price
+  in it. Labels for a spend mix (subscription, committed, uncommitted,
+  one-time): a budgeting method. Anything on gross or net revenue: accounting.
+  A `vsMakerPct` per host: on 2026-12-10 Claude Sonnet 5 sold at the maker's
+  $2 / $10 per 1M tokens at all five of its hosts, and Llama 3.3 70B has no
+  maker API, so it would rarely say what `vsQuotedPct` and `priceSource` do
+  not already.
+- **Probes, cycle c12 (2026-12-10).** K01 (a coding assistant's credit price
+  against the API, with the user's tokens, cache share and volume) and K02
+  (Llama 3.3 70B through OpenRouter against the host directly) joined the
+  battery with this change. With A04 and A05, two runs each, production 0.16.1
+  and the branch scored the same: 8/8 in the JSON half, 7/8 in the text half,
+  where the miss was K01 both times (Anthropic's prices taken from the web
+  and left undated). The new line reached the model: it is in the tool output
+  of every text-half K02 and A05 run, and one JSON-half answer restated it.
+  It changed nothing that could be measured. All 8 K02 answers, in both
+  versions, said the per-token rate is the same and the credit purchase
+  carries a fee, which the model knew from memory or searched for. All 8 K01
+  answers found the credit price equal to the uncached list price and about
+  twice the cost with caching. K02 stays as a guard, not as evidence.
+- **The cache rates in the text of `estimate-llm-cost`.** Cycle c12 found a
+  gap that was not this change's. The text printed the input and output rates,
+  while an optimized cost with caching rests on the cache-read and cache-write
+  rates, which only the JSON carried. Three of the four text-half K01 answers
+  looked the cache-read rate up on the web. Another put it at a tenth of the
+  input rate when it was a twentieth, and one quoted $0.20 from blogs beside
+  the tool's total, which rests on $0.10. The model line now prints both rates
+  when the row carries them (`listRates()`): "(Input: $2/1M, Output: $10/1M,
+  Cache read: $0.1/1M, Cache write: $2.5/1M)". This is text only, like the
+  rest of 0.16.2.
+- **Probes, cycle c13 (2026-12-11).** K01 and A04 on the text half of the
+  local build, 4 runs each, $0.19. One K01 answer in four looked the rates up
+  on the web, against three in c12. The other three took the $0.10 read rate
+  and the $2.50 write rate from the tool. The one that searched gave a range
+  of $0.10 to $0.20 from blogs. All four A04 answers named the $0.10 read rate
+  when they suggested caching, where the c12 ones named no cache rate. One
+  condition was not c12's. A read of the site timed out (the body did not
+  finish within 15 seconds), so the whole cycle was served from the snapshot
+  of 2026-12-07, and every text opened with the stale-pricing warning. The
+  snapshot holds the same rates as the site. A warning that prices may have
+  moved pushes the model toward the web, not away from it. The scorer passed
+  all 8 runs, where c12 failed two K01 answers for undated prices. The warning
+  dates every price, so that pass is not counted as a gain. Eight runs show a
+  direction; they are not a measurement.
+
 ### Retirement notices (0.8.0)
 
 A model maker announces the end of a model's API months ahead. The site keeps
@@ -1666,10 +1757,10 @@ Three choices:
   list of names would be stale with the ninth tool. A new *label* does make
   the text stale; `server-instructions.test.ts` holds the labels it quotes to
   the ones the texts print.
-- **It has a budget of 2,000 characters.** The text sits in the context of
-  every conversation the connector is enabled in, and Claude Code cuts server
-  instructions at 4,096 characters without saying so (its MCP documentation,
-  read 2026-11-12).
+- **It has a budget of 2,100 characters** (2,000 until 0.16.2). The text sits
+  in the context of every conversation the connector is enabled in, and Claude
+  Code cuts server instructions at 4,096 characters without saying so (its MCP
+  documentation, read 2026-11-12).
 
 `index.ts` listens on import, so no unit test connects to it. The test reads
 the source for `instructions: SERVER_INSTRUCTIONS`, and
