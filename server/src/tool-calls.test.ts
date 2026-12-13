@@ -753,6 +753,74 @@ test("arguments that contradict each other are refused", async () => {
   ]);
 });
 
+test("a free-text filter longer than any catalogue value is refused, and not repeated", async () => {
+  // Before 0.17.0 a filter had no ceiling but the 1 MB body, and each one is
+  // compared with every row of a catalogue: a 1 MB `capability` held the one
+  // process for 0.4 s, and more for text outside Latin-1 (measured 2026-12-13).
+  const long = `Vision${"x".repeat(195)}`;
+  const refusedUnrepeated = (answer: Answer) => {
+    assert.match(answer.text, /is at most 200 characters, and the value given has 201\. Nothing was looked up\./);
+    assert.ok(!answer.text.includes("Visionxxxx"), "the value is not repeated");
+    assert.equal(answer.data.error, answer.text);
+  };
+  await allRefused("invalid-arguments", [
+    ["compare-llm-models", { provider: long }, refusedUnrepeated],
+    ["compare-llm-models", { category: long }, refusedUnrepeated],
+    ["compare-llm-models", { capability: long }, refusedUnrepeated],
+    ["recommend-llm-model", { useCasePreset: "supportTicket", requiredCapability: long }, refusedUnrepeated],
+    ["compare-compute-pricing", { provider: long }, refusedUnrepeated],
+    ["compare-compute-pricing", { category: long }, refusedUnrepeated],
+    ["compare-compute-pricing", { processor: long }, refusedUnrepeated],
+    ["compare-compute-pricing", { useCase: long }, refusedUnrepeated],
+    ["estimate-self-hosting-breakeven", { model: "Llama 3.3 70B", instanceType: long }, refusedUnrepeated],
+    ["estimate-self-hosting-breakeven", { model: "Llama 3.3 70B", instanceType: "g6e.12xlarge", provider: long }, refusedUnrepeated],
+    ["track-llm-price-changes", { provider: long }, refusedUnrepeated],
+  ]);
+  // At the ceiling, a filter is read as before: it matches nothing, and that is an answer.
+  await allAnswer([
+    ["compare-llm-models", { capability: long.slice(0, 200) }, a => assert.equal(a.data.models.length, 0)],
+    ["compare-compute-pricing", { useCase: long.slice(0, 200) }, a => assert.equal(a.data.instances.length, 0)],
+  ]);
+});
+
+test("every free-text argument of every tool is held to a ceiling before it is read", async () => {
+  // index.ts listens on import, so its handlers are read as source, as
+  // model-names.test.ts reads them for the name lookups. The schemas cannot
+  // carry the ceiling (a definition change makes claude.ai ask for the tool to
+  // be approved again), so a new free-text argument with no check in its
+  // handler is how it would be lost. Model names are held by
+  // `overlongModelName`, the rest here.
+  const names = new Set(["model", "modelName"]);
+
+  // What each tool publishes as free text: a string with no list of options.
+  const { result } = await rpc("tools/list", {});
+  const tools = result?.tools as { name: string; inputSchema: { properties?: Record<string, { type?: unknown; enum?: unknown }> } }[];
+  const published = new Map(
+    tools.map(t => [
+      t.name,
+      Object.entries(t.inputSchema.properties ?? {})
+        .filter(([name, property]) => property.type === "string" && property.enum === undefined && !names.has(name))
+        .map(([name]) => name)
+        .sort(),
+    ]),
+  );
+  // Eleven in 0.17.0, across five tools: the scan reads the schemas it means to.
+  assert.ok([...published.values()].flat().length >= 11, JSON.stringify([...published]));
+
+  const source = readFileSync(fileURLToPath(new URL("./index.ts", import.meta.url)), "utf8");
+  const blocks = source.split(/\r?\ntool\(\r?\n/).slice(1);
+  assert.equal(blocks.length, tools.length, "one block per tool");
+  for (const block of blocks) {
+    const tool = /^\s*"([a-z-]+)"/.exec(block)?.[1] ?? "";
+    const checked = [...block.matchAll(/overlongTextArgument\(\{([^}]*)\}\)/g)].flatMap(match =>
+      match[1].split(",").map(name => name.trim()),
+    );
+    const free = published.get(tool);
+    assert.ok(free, `${tool} is not in tools/list`);
+    for (const name of free) assert.ok(checked.includes(name), `${tool}: ${name} is not held by overlongTextArgument`);
+  }
+});
+
 test("a price history and the week's moves carry the price labels, with their legend", async () => {
   // Probe L07, 2026-12-05: asked whether a promotional price could carry next
   // year's budget, Claude called track-llm-price-changes alone, and its answer

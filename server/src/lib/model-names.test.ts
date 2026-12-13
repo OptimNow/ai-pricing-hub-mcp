@@ -59,6 +59,76 @@ test("a miss names the closest catalogue entries, and uses none of them", () => 
   assert.equal(r.alternatives[0], "Anthropic Claude Sonnet 5.5");
 });
 
+test("a name that matches nothing costs little to weigh, and finds the close names it always found", () => {
+  // 2026-12-13: a name of 200 "+" (read as "plus" 200 times) took 38 ms to
+  // weigh against the snapshot, because the query's character pairs were
+  // counted again for every run of words of every name. Four such names in a
+  // call, ten calls in a request, held the one process for 1.5 s.
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  const costly = [
+    "+".repeat(MAX_MODEL_NAME_LENGTH),
+    Array.from({ length: MAX_MODEL_NAME_LENGTH }, (_, i) => letters[(i * 7) % 26]).join(""),
+    Array.from({ length: 40 }, (_, i) => `w${letters[i % 26]}${letters[(i * 3) % 26]}q`).join(" ").slice(0, MAX_MODEL_NAME_LENGTH),
+  ];
+  for (const query of costly) {
+    resolveModel(llmModels, query);
+    const started = performance.now();
+    for (let i = 0; i < 10; i++) resolveModel(llmModels, query);
+    const elapsed = performance.now() - started;
+    // About 30 ms on a laptop; 380 ms before 0.17.0. The margin is for a busy CI runner.
+    assert.ok(elapsed < 300, `ten lookups of a ${query.length}-character miss took ${Math.round(elapsed)} ms`);
+  }
+
+  // The same close names as the weighing written before 0.17.0, which counted
+  // every run of words of every name: skipping a name that cannot reach the
+  // threshold changes what is found for no query, short or long.
+  const bigrams = (text: string) => {
+    const pairs = new Map<string, number>();
+    for (let i = 0; i < text.length - 1; i++) pairs.set(text.slice(i, i + 2), (pairs.get(text.slice(i, i + 2)) ?? 0) + 1);
+    return pairs;
+  };
+  const dice = (a: string, b: string) => {
+    if (a === b) return 1;
+    if (a.length < 2 || b.length < 2) return 0;
+    const left = bigrams(a);
+    const right = bigrams(b);
+    let shared = 0;
+    for (const [pair, count] of left) shared += Math.min(count, right.get(pair) ?? 0);
+    return (2 * shared) / (a.length - 1 + (b.length - 1));
+  };
+  const similarity = (query: string, name: string) => {
+    const words = name.split(" ");
+    const span = Math.min(query.split(" ").length, words.length);
+    let best = 0;
+    for (let i = 0; i + span <= words.length; i++) best = Math.max(best, dice(query, words.slice(i, i + span).join(" ")));
+    return best;
+  };
+  const before = (query: string) => {
+    const search = normaliseModelName(query);
+    if (!search) return [];
+    return llmModels
+      .map((m, index) => ({
+        label: `${m.provider} ${m.model}`,
+        score: Math.max(
+          similarity(search, normaliseModelName(m.model)),
+          similarity(search, normaliseModelName(`${m.provider} ${m.model}`)),
+        ),
+        index,
+      }))
+      .filter((c) => c.score >= 0.6)
+      .sort((a, b) => b.score - a.score || a.index - b.index)
+      .slice(0, 3)
+      .map((c) => c.label);
+  };
+  const queries = [
+    "Claud Sonet 5.5", "sonet", "gemni 4 argn", "opus", "lama 3.3 70b instrct", "deepsek v3", "gpt 5.5 pro max",
+    "anthropic claude sonnet five point five", "mistral larj", "qwen3 235b a22b thinking 2507 fp8 turbo", "o", "zzqx 9000",
+    ...llmModels.slice(0, 40).map((m) => `${m.provider} ${m.model}`.replace(/[aeiou]/, "")),
+    ...costly,
+  ];
+  for (const query of queries) assert.deepEqual(closeModelNames(llmModels, query), before(query), query);
+});
+
 test("nothing close is offered for a name that resembles nothing", () => {
   assert.deepEqual(closeModelNames(llmModels, "zzqx 9000"), []);
   assert.deepEqual(closeModelNames(llmModels, ""), []);

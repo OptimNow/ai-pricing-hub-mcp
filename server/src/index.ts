@@ -125,6 +125,7 @@ import type { SearchCost } from "./lib/search-cost.js";
 import {
   UNREAD_ARGUMENTS_META,
   argumentSpec,
+  overlongTextArgument,
   printableArgumentNames,
   readToolArguments,
   unreadArgumentsOf,
@@ -1249,6 +1250,11 @@ tool(
       eloAsOf: "",
     };
 
+    const overlong = overlongTextArgument({ provider, category, capability });
+    if (overlong) {
+      return refusal("invalid-arguments", overlong, emptyOutput);
+    }
+
     try {
       const { models: allModels, source, eloAsOf, dataAsOf, provenance } = await fetchLLMModels();
 
@@ -1887,6 +1893,11 @@ tool(
       error: undefined as string | undefined,
     };
 
+    const overlong = overlongTextArgument({ requiredCapability });
+    if (overlong) {
+      return refusal("invalid-arguments", overlong, emptyOutput);
+    }
+
     try {
       const { models: allModels, source, eloAsOf, dataAsOf, provenance } = await fetchLLMModels();
 
@@ -2188,6 +2199,11 @@ tool(
     // Matches the other two tools: the shape returned when nothing upstream was
     // reached, so there is no provenance to report.
     const emptyOutput = { instances: [], matchingCount: 0, catalogSize: 0, source: "error" };
+
+    const overlong = overlongTextArgument({ provider, category, processor, useCase });
+    if (overlong) {
+      return refusal("invalid-arguments", overlong, emptyOutput);
+    }
 
     try {
       // The region's whole Linux catalogue, filtered here rather than upstream:
@@ -2782,7 +2798,7 @@ tool(
         : instanceType !== undefined && hourlyRate !== undefined
           ? "Give instanceType (a catalogue instance, costed at every rate it lists) or hourlyRate (a rate of " +
             "your own), not both: they are two different fleets."
-          : overlongModelName([modelName]);
+          : overlongModelName([modelName]) ?? overlongTextArgument({ instanceType, provider });
     if (refused) {
       return refusal("invalid-arguments", refused, emptyOutput);
     }
@@ -3235,7 +3251,7 @@ tool(
       return refusal("invalid-arguments", message, emptyOutput);
     }
 
-    const overlong = overlongModelName(requested ?? []);
+    const overlong = overlongModelName(requested ?? []) ?? overlongTextArgument({ provider });
     if (overlong) {
       return refusal("invalid-arguments", overlong, emptyOutput);
     }

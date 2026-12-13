@@ -657,22 +657,51 @@ function bigrams(text: string): Map<string, number> {
   return pairs;
 }
 
-function dice(a: string, b: string): number {
+/** A query as the similarity below reads it: its text, its character pairs and
+ *  its word count, worked out once per lookup rather than once per name and
+ *  per run of words weighed against it. */
+interface SimilarityQuery {
+  text: string;
+  pairs: Map<string, number>;
+  words: number;
+}
+
+function similarityQuery(text: string): SimilarityQuery {
+  return { text, pairs: bigrams(text), words: text.split(" ").length };
+}
+
+/** The highest Sørensen-Dice score two strings of these lengths can reach:
+ *  every pair of the shorter one shared. */
+function diceCeiling(a: number, b: number): number {
+  if (a < 2 || b < 2) return 0;
+  return (2 * (Math.min(a, b) - 1)) / (a - 1 + (b - 1));
+}
+
+function dice(query: SimilarityQuery, b: string): number {
+  const a = query.text;
   if (a === b) return 1;
   if (a.length < 2 || b.length < 2) return 0;
-  const left = bigrams(a);
   const right = bigrams(b);
   let shared = 0;
-  for (const [pair, count] of left) shared += Math.min(count, right.get(pair) ?? 0);
+  for (const [pair, count] of query.pairs) shared += Math.min(count, right.get(pair) ?? 0);
   return (2 * shared) / (a.length - 1 + (b.length - 1));
 }
 
 /** How close a query is to a name: the best match of the query against any run
  *  of as many words in the name, so "sonet" is weighed against "sonnet" and not
- *  against the whole of "claude sonnet 5.5". */
-function nameSimilarity(query: string, name: string): number {
+ *  against the whole of "claude sonnet 5.5".
+ *
+ *  A name shorter than the query, and too short to reach `floor` against it
+ *  however its pairs fall, is not weighed at all: every run of its words is
+ *  shorter still, and the ceiling only falls as a run gets shorter than the
+ *  query. (A name longer than the query is always weighed: one of its runs may
+ *  be as long as the query.) So a query far longer than any name costs one
+ *  comparison of lengths per name, where it cost a pass over every run of
+ *  words of every name (0.17.0). */
+function nameSimilarity(query: SimilarityQuery, name: string, floor = 0): number {
+  if (name.length < query.text.length && diceCeiling(query.text.length, name.length) < floor) return 0;
   const words = name.split(" ");
-  const span = Math.min(query.split(" ").length, words.length);
+  const span = Math.min(query.words, words.length);
   let best = 0;
   for (let i = 0; i + span <= words.length; i++) best = Math.max(best, dice(query, words.slice(i, i + span).join(" ")));
   return best;
@@ -691,14 +720,15 @@ const CLOSE_NAME_THRESHOLD = 0.6;
  */
 export function closeModelNames<T extends LLMModel>(models: T[], query: string, limit = 3): string[] {
   if (query.length > MAX_MODEL_NAME_LENGTH) return [];
-  const search = normaliseModelName(query);
-  if (!search) return [];
+  const text = normaliseModelName(query);
+  if (!text) return [];
+  const search = similarityQuery(text);
   return models
     .map((m, index) => ({
       label: `${m.provider} ${m.model}`,
       score: Math.max(
-        nameSimilarity(search, normaliseModelName(m.model)),
-        nameSimilarity(search, normaliseModelName(`${m.provider} ${m.model}`)),
+        nameSimilarity(search, normaliseModelName(m.model), CLOSE_NAME_THRESHOLD),
+        nameSimilarity(search, normaliseModelName(`${m.provider} ${m.model}`), CLOSE_NAME_THRESHOLD),
       ),
       index,
     }))
