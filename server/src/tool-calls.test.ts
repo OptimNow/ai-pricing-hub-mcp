@@ -783,22 +783,40 @@ test("a free-text filter longer than any catalogue value is refused, and not rep
   ]);
 });
 
-test("every free-text argument of every tool is held to a ceiling before it is read", () => {
-  // index.ts listens on import, so it is read as source, as model-names.test.ts
-  // reads it for the name lookups. The schemas cannot carry the ceiling (a
-  // definition change makes claude.ai ask for the tool to be approved again),
-  // so a new free-text argument with no check in its handler is how it would be
-  // lost. Model names are held by `overlongModelName`, the rest here.
+test("every free-text argument of every tool is held to a ceiling before it is read", async () => {
+  // index.ts listens on import, so its handlers are read as source, as
+  // model-names.test.ts reads them for the name lookups. The schemas cannot
+  // carry the ceiling (a definition change makes claude.ai ask for the tool to
+  // be approved again), so a new free-text argument with no check in its
+  // handler is how it would be lost. Model names are held by
+  // `overlongModelName`, the rest here.
+  const names = new Set(["model", "modelName"]);
+
+  // What each tool publishes as free text: a string with no list of options.
+  const { result } = await rpc("tools/list", {});
+  const tools = result?.tools as { name: string; inputSchema: { properties?: Record<string, { type?: unknown; enum?: unknown }> } }[];
+  const published = new Map(
+    tools.map(t => [
+      t.name,
+      Object.entries(t.inputSchema.properties ?? {})
+        .filter(([name, property]) => property.type === "string" && property.enum === undefined && !names.has(name))
+        .map(([name]) => name)
+        .sort(),
+    ]),
+  );
+  // Eleven in 0.16.4, across five tools: the scan reads the schemas it means to.
+  assert.ok([...published.values()].flat().length >= 11, JSON.stringify([...published]));
+
   const source = readFileSync(fileURLToPath(new URL("./index.ts", import.meta.url)), "utf8");
   const blocks = source.split(/\r?\ntool\(\r?\n/).slice(1);
-  assert.equal(blocks.length, 8, "one block per tool");
-  const names = new Set(["model", "modelName"]);
+  assert.equal(blocks.length, tools.length, "one block per tool");
   for (const block of blocks) {
-    const tool = /^\s*"([a-z-]+)"/.exec(block)?.[1];
-    const free = [...block.matchAll(/^ {6}(\w+): z\.string\(\)/gm)].map(match => match[1]).filter(name => !names.has(name));
+    const tool = /^\s*"([a-z-]+)"/.exec(block)?.[1] ?? "";
     const checked = [...block.matchAll(/overlongTextArgument\(\{([^}]*)\}\)/g)].flatMap(match =>
       match[1].split(",").map(name => name.trim()),
     );
+    const free = published.get(tool);
+    assert.ok(free, `${tool} is not in tools/list`);
     for (const name of free) assert.ok(checked.includes(name), `${tool}: ${name} is not held by overlongTextArgument`);
   }
 });
