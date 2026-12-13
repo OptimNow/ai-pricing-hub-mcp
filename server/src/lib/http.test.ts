@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { createHttpServer, HEALTH_PATH, MAX_BODY_BYTES, MCP_PATH } from "./http.js";
+import { createHttpServer, HEALTH_PATH, MAX_BATCH_MESSAGES, MAX_BODY_BYTES, MCP_PATH } from "./http.js";
 import type { ToolCallHooks } from "./http.js";
 
 /**
@@ -164,6 +164,60 @@ test("an oversized body is refused before any work is done", async (t) => {
   });
   assert.equal(response.status, 413);
   assert.equal(factory.built(), 0);
+});
+
+/** `n` tool calls of slow-echo, as one JSON-RPC batch. */
+const echoBatch = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({
+    jsonrpc: "2.0", id: i + 1, method: "tools/call", params: { name: "slow-echo", arguments: { value: i } },
+  }));
+
+/** Every JSON-RPC message of an answer, however the transport framed them. */
+async function rpcMessages(response: Response): Promise<{ result?: any; id?: unknown }[]> {
+  const raw = await response.text();
+  const events = raw.split("\n").filter(line => line.startsWith("data: ")).map(line => JSON.parse(line.slice(6)));
+  return (events.length > 0 ? events : [JSON.parse(raw)]).flat();
+}
+
+test("a request of more JSON-RPC messages than the cap is refused before any is read", async (t) => {
+  const factory = slowServerFactory(0);
+  let read = 0;
+  const app = await listen(factory.create, {
+    readArguments: (_tool, args) => {
+      read += 1;
+      return { arguments: args };
+    },
+  });
+  t.after(app.close);
+
+  const refused = await fetch(app.url(MCP_PATH), {
+    method: "POST",
+    headers: MCP_HEADERS,
+    body: JSON.stringify(echoBatch(MAX_BATCH_MESSAGES + 1)),
+  });
+  assert.equal(refused.status, 400);
+  assert.equal((await refusal(refused)).error?.code, -32600);
+  assert.equal(read, 0, "no message of it is read");
+  assert.equal(factory.built(), 0, "no MCP server is built for it");
+});
+
+test("a request of a few JSON-RPC messages is still answered, each one", async (t) => {
+  const factory = slowServerFactory(0);
+  const app = await listen(factory.create);
+  t.after(app.close);
+
+  const response = await fetch(app.url(MCP_PATH), {
+    method: "POST",
+    headers: MCP_HEADERS,
+    body: JSON.stringify(echoBatch(MAX_BATCH_MESSAGES)),
+  });
+  assert.equal(response.status, 200);
+  const answers = await rpcMessages(response);
+  assert.deepEqual(
+    answers.map(answer => answer.id).sort((a, b) => Number(a) - Number(b)),
+    Array.from({ length: MAX_BATCH_MESSAGES }, (_, i) => i + 1),
+  );
+  for (const answer of answers) assert.equal(answer.result?.content?.[0]?.text, `echo ${Number(answer.id) - 1}`);
 });
 
 // ── Around a tool call ──────────────────────────────────────────────

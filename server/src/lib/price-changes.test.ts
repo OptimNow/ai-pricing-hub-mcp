@@ -259,6 +259,32 @@ test("a failed read throws, classified, and is not remembered", async (t) => {
   assert.equal((await fetchPriceChanges()).changes.length, 1, "the next call asks again and succeeds");
 });
 
+test("callers asking at the same time share one read, and a shared failure is not remembered", async (t) => {
+  t.after(restore);
+  resetPriceChangesCache();
+  stubFetch(url => (url.includes("?id=") ? { body: HISTORY } : { body: { meta: META, changes: [HOST_SWITCH] } }));
+
+  const weeks = await Promise.all(Array.from({ length: 5 }, () => fetchPriceChanges()));
+  assert.equal(requested.length, 1, "one request for five callers of the week");
+  for (const week of weeks) assert.equal(week, weeks[0]);
+
+  const histories = await Promise.all(Array.from({ length: 5 }, () => fetchPriceHistory(HISTORY.openRouterId)));
+  assert.equal(requested.length, 2, "one request for five callers of one history");
+  for (const history of histories) assert.equal(history, histories[0]);
+
+  resetPriceChangesCache();
+  stubFetch(() => ({ status: 503 }));
+  const failed = await Promise.allSettled([
+    ...Array.from({ length: 3 }, () => fetchPriceChanges()),
+    ...Array.from({ length: 3 }, () => fetchPriceHistory("vendor/model")),
+  ]);
+  assert.ok(failed.every(outcome => outcome.status === "rejected"));
+  assert.equal(requested.length, 2, "one request for the week, one for the history");
+  await assert.rejects(() => fetchPriceHistory("vendor/model"));
+  await assert.rejects(() => fetchPriceChanges());
+  assert.equal(requested.length, 4, "the next callers ask again");
+});
+
 test("what the answer says about a failed read is short, and carries no URL", () => {
   const context = { url: "https://example.test/secret?id=a", elapsedMs: 3 };
   assert.deepEqual(

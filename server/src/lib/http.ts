@@ -30,6 +30,14 @@ export const HEALTH_PATH = "/healthz";
  *  sent. */
 export const MAX_BODY_BYTES = 1_000_000;
 
+/** Most JSON-RPC messages one request may carry. A JSON-RPC batch (an array)
+ *  was allowed by the MCP specification of 2025-03-26 and removed in
+ *  2025-06-18; the clients this server is used from send one message per
+ *  request. The SDK's own cap is 100, and it applies after the hooks below have
+ *  read every element: this one applies first, so the work one request starts
+ *  stays a small multiple of one tool call. */
+export const MAX_BATCH_MESSAGES = 10;
+
 function sendJson(
   res: ServerResponse,
   status: number,
@@ -162,6 +170,11 @@ async function handle(
   const parsed = await readJsonBody(req);
   if (!parsed.ok) {
     sendRpcError(res, parsed.status, parsed.code, parsed.message);
+    return;
+  }
+
+  if (Array.isArray(parsed.body) && parsed.body.length > MAX_BATCH_MESSAGES) {
+    sendRpcError(res, 400, -32600, `Invalid Request: a request carries at most ${MAX_BATCH_MESSAGES} JSON-RPC messages.`);
     return;
   }
 

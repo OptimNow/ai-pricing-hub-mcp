@@ -3686,10 +3686,13 @@ function readCallArguments(tool: string, args: unknown): { arguments: unknown; m
 }
 
 /** An error result the SDK built itself and that nothing above has logged:
- *  in practice an answer its output schema refused, which is a defect here. */
+ *  in practice an answer its output schema refused, which is a defect here.
+ *  A tool this server does not have is logged once, by `readCallArguments`,
+ *  so its answer is not read at all. */
 function reportSdkError(tool: string, text: string): void {
+  if (!toolArguments.has(tool)) return;
   const category = sdkErrorCategory(text);
-  if (category) logToolError(toolArguments.has(tool) ? tool : "(unknown)", category);
+  if (category) logToolError(tool, category);
 }
 
 const httpServer = createHttpServer(createServer, { readArguments: readCallArguments, onToolError: reportSdkError });

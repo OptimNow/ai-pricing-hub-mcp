@@ -65,10 +65,19 @@ export function logToolError(tool: string, category: ToolErrorCategory, details?
  * The SDK answers a refused tool call with a result, not a JSON-RPC error, and
  * writes nothing: an answer its output schema refuses is the one this catches,
  * and it is invisible everywhere else.
+ *
+ * The text is `MCP error <code>: <message>`, and the message carries the tool
+ * name the client sent, so it is read by its two ends only (`startsWith`,
+ * `endsWith`): the time taken does not grow with what the client wrote. The
+ * messages matched are the SDK's own (`@modelcontextprotocol/sdk`,
+ * `server/mcp.js`).
  */
 export function sdkErrorCategory(text: string): ToolErrorCategory | null {
-  if (!text.startsWith("MCP error ")) return null;
-  if (text.includes("Output validation error")) return "output-validation";
-  if (text.includes("Input validation error") || /Tool .* (not found|disabled)/.test(text)) return null;
+  const prefix = /^MCP error -?\d{1,6}: /.exec(text.slice(0, 32));
+  if (!prefix) return null;
+  const message = text.slice(prefix[0].length);
+  if (message.startsWith("Output validation error")) return "output-validation";
+  if (message.startsWith("Input validation error")) return null;
+  if (message.startsWith("Tool ") && (message.endsWith(" not found") || message.endsWith(" disabled"))) return null;
   return "protocol";
 }

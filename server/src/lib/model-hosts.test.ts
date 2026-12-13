@@ -159,6 +159,31 @@ test("the same models asked again are answered from memory", async (t) => {
   assert.equal(second, first);
 });
 
+test("callers asking for the same models at the same time share one read, and a shared failure is not remembered", async (t) => {
+  t.after(restore);
+  resetModelHostsCache();
+  stubFetch(() => ({ body: { meta: META, models: [LLAMA] } }));
+
+  const answers = await Promise.all([
+    ...Array.from({ length: 4 }, () => fetchModelHosts([LLAMA.openRouterId, "openai/gpt-x"])),
+    // The same set in another order is the same read.
+    fetchModelHosts(["openai/gpt-x", LLAMA.openRouterId]),
+  ]);
+  assert.equal(requested.length, 1, "one request for five callers");
+  for (const answer of answers) assert.equal(answer, answers[0]);
+
+  await fetchModelHosts([LLAMA.openRouterId]);
+  assert.equal(requested.length, 2, "another set of models is a read of its own");
+
+  resetModelHostsCache();
+  stubFetch(() => ({ status: 503 }));
+  const failed = await Promise.allSettled(Array.from({ length: 5 }, () => fetchModelHosts([LLAMA.openRouterId])));
+  assert.ok(failed.every(outcome => outcome.status === "rejected"));
+  assert.equal(requested.length, 1, "one request for five callers");
+  await assert.rejects(() => fetchModelHosts([LLAMA.openRouterId]));
+  assert.equal(requested.length, 2, "the next caller asks again");
+});
+
 test("nothing to ask is no request, and too many ids is refused before one is made", async (t) => {
   t.after(restore);
   resetModelHostsCache();

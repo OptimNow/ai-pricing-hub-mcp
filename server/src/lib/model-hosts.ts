@@ -162,9 +162,16 @@ export function describeHostListFailure(error: unknown): string {
 
 const cache = new Map<string, { fetchedAt: number; result: ModelHostsResult }>();
 
+// One read shared between the callers that ask for the same models while it is
+// on its way, as `fetchLLMModels` does: the memo above is written only once
+// the site has answered. An entry lives as long as its request
+// (MODEL_HOSTS_TIMEOUT_MS at most), and a failure is not kept.
+const inflight = new Map<string, Promise<ModelHostsResult>>();
+
 /** Exported for tests. */
 export function resetModelHostsCache(): void {
   cache.clear();
+  inflight.clear();
 }
 
 /**
@@ -185,6 +192,20 @@ export async function fetchModelHosts(ids: readonly string[]): Promise<ModelHost
   const cached = cache.get(key);
   if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) return cached.result;
 
+  const pending = inflight.get(key);
+  if (pending) return pending;
+  const attempt = (async () => {
+    try {
+      return await readModelHosts(wanted, key);
+    } finally {
+      inflight.delete(key);
+    }
+  })();
+  inflight.set(key, attempt);
+  return attempt;
+}
+
+async function readModelHosts(wanted: string[], key: string): Promise<ModelHostsResult> {
   const params = { id: wanted };
   const startedAt = Date.now();
   const payload = await fetchOptimtokenJson<unknown>("api/model-hosts", {
