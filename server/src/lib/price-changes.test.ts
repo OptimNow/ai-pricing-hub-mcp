@@ -285,6 +285,47 @@ test("callers asking at the same time share one read, and a shared failure is no
   assert.equal(requested.length, 4, "the next callers ask again");
 });
 
+test("a reset while a read is on its way leaves the read started after it shared", async (t) => {
+  t.after(restore);
+  resetPriceChangesCache();
+  requested.length = 0;
+  // Each request waits until the test answers it.
+  const held: { url: string; answer: (response: Response) => void }[] = [];
+  globalThis.fetch = ((input: unknown) => {
+    requested.push(String(input));
+    return new Promise<Response>(answer => held.push({ url: String(input), answer }));
+  }) as unknown as typeof fetch;
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+  };
+  const answer = (from: number, to: number, respond: (url: string) => Response) => {
+    for (const request of held.slice(from, to)) request.answer(respond(request.url));
+  };
+  const id = HISTORY.openRouterId;
+
+  const before = [fetchPriceChanges(), fetchPriceHistory(id)];
+  await settle();
+  assert.equal(requested.length, 2);
+  resetPriceChangesCache();
+  const after = [fetchPriceChanges(), fetchPriceHistory(id)];
+  await settle();
+  assert.equal(requested.length, 4);
+
+  // The reads from before the reset fail, so nothing of theirs is remembered.
+  answer(0, 2, () => new Response("null", { status: 503 }));
+  for (const outcome of await Promise.allSettled(before)) assert.equal(outcome.status, "rejected");
+
+  const later = [fetchPriceChanges(), fetchPriceHistory(id)];
+  await settle();
+  assert.equal(requested.length, 4, "the callers after it share the reads started after the reset");
+
+  answer(2, 4, url => new Response(JSON.stringify(url.includes("?id=") ? HISTORY : { meta: META, changes: [HOST_SWITCH] })));
+  const [afterWeek, afterHistory] = await Promise.all(after);
+  const [laterWeek, laterHistory] = await Promise.all(later);
+  assert.equal(laterWeek, afterWeek);
+  assert.equal(laterHistory, afterHistory);
+});
+
 test("what the answer says about a failed read is short, and carries no URL", () => {
   const context = { url: "https://example.test/secret?id=a", elapsedMs: 3 };
   assert.deepEqual(

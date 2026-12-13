@@ -282,16 +282,18 @@ export async function fetchPriceChanges(): Promise<PriceChangesWindow> {
   if (windowCache && Date.now() - windowCache.fetchedAt < CACHE_TTL_MS) return windowCache.result;
   if (windowInflight) return windowInflight;
   const attempt = (async () => {
-    try {
-      const result = await read(undefined, coercePriceChanges);
-      noteSiteSchema("/api/price-changes", result.meta.schemaVersion);
-      windowCache = { fetchedAt: Date.now(), result };
-      return result;
-    } finally {
-      windowInflight = null;
-    }
+    const result = await read(undefined, coercePriceChanges);
+    noteSiteSchema("/api/price-changes", result.meta.schemaVersion);
+    windowCache = { fetchedAt: Date.now(), result };
+    return result;
   })();
   windowInflight = attempt;
+  // Settled, it leaves the slot, but only if it is still there: after a reset,
+  // another read may stand in it.
+  const clear = () => {
+    if (windowInflight === attempt) windowInflight = null;
+  };
+  attempt.then(clear, clear);
   return attempt;
 }
 
@@ -303,20 +305,20 @@ export async function fetchPriceHistory(id: string): Promise<PriceHistory> {
   const pending = historyInflight.get(id);
   if (pending) return pending;
   const attempt = (async () => {
-    try {
-      const result = await read({ id }, (payload) => coercePriceHistory(payload, id));
-      noteSiteSchema("/api/price-changes", result.meta.schemaVersion);
-      if (historyCache.size >= HISTORY_CACHE_MAX_ENTRIES) {
-        const oldest = historyCache.keys().next().value;
-        if (oldest !== undefined) historyCache.delete(oldest);
-      }
-      historyCache.set(id, { fetchedAt: Date.now(), result });
-      return result;
-    } finally {
-      historyInflight.delete(id);
+    const result = await read({ id }, (payload) => coercePriceHistory(payload, id));
+    noteSiteSchema("/api/price-changes", result.meta.schemaVersion);
+    if (historyCache.size >= HISTORY_CACHE_MAX_ENTRIES) {
+      const oldest = historyCache.keys().next().value;
+      if (oldest !== undefined) historyCache.delete(oldest);
     }
+    historyCache.set(id, { fetchedAt: Date.now(), result });
+    return result;
   })();
   historyInflight.set(id, attempt);
+  const clear = () => {
+    if (historyInflight.get(id) === attempt) historyInflight.delete(id);
+  };
+  attempt.then(clear, clear);
   return attempt;
 }
 

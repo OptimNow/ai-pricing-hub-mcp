@@ -194,14 +194,14 @@ export async function fetchModelHosts(ids: readonly string[]): Promise<ModelHost
 
   const pending = inflight.get(key);
   if (pending) return pending;
-  const attempt = (async () => {
-    try {
-      return await readModelHosts(wanted, key);
-    } finally {
-      inflight.delete(key);
-    }
-  })();
+  const attempt = readModelHosts(wanted, key);
   inflight.set(key, attempt);
+  // Settled, it leaves the map, but only if it is still there: after a reset,
+  // another read may stand under the same key.
+  const clear = () => {
+    if (inflight.get(key) === attempt) inflight.delete(key);
+  };
+  attempt.then(clear, clear);
   return attempt;
 }
 

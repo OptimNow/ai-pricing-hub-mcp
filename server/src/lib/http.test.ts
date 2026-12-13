@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { createHttpServer, HEALTH_PATH, MAX_BATCH_MESSAGES, MAX_BODY_BYTES, MCP_PATH } from "./http.js";
+import { createHttpServer, HEALTH_PATH, MAX_BATCH_MESSAGES, MAX_BODY_BYTES, MCP_PATH, refusedRequestLine } from "./http.js";
 import type { ToolCallHooks } from "./http.js";
 
 /**
@@ -172,6 +172,19 @@ const echoBatch = (n: number) =>
     jsonrpc: "2.0", id: i + 1, method: "tools/call", params: { name: "slow-echo", arguments: { value: i } },
   }));
 
+/** What the server writes with `console.warn` while `run` runs. */
+async function warnings(run: () => Promise<void>): Promise<string[]> {
+  const lines: string[] = [];
+  const original = console.warn;
+  console.warn = (...args: unknown[]) => void lines.push(args.map(String).join(" "));
+  try {
+    await run();
+  } finally {
+    console.warn = original;
+  }
+  return lines;
+}
+
 /** Every JSON-RPC message of an answer, however the transport framed them. */
 async function rpcMessages(response: Response): Promise<{ result?: any; id?: unknown }[]> {
   const raw = await response.text();
@@ -190,15 +203,58 @@ test("a request of more JSON-RPC messages than the cap is refused before any is 
   });
   t.after(app.close);
 
-  const refused = await fetch(app.url(MCP_PATH), {
-    method: "POST",
-    headers: MCP_HEADERS,
-    body: JSON.stringify(echoBatch(MAX_BATCH_MESSAGES + 1)),
+  let refused: Response | undefined;
+  const lines = await warnings(async () => {
+    refused = await fetch(app.url(MCP_PATH), {
+      method: "POST",
+      headers: MCP_HEADERS,
+      body: JSON.stringify(echoBatch(MAX_BATCH_MESSAGES + 1)),
+    });
   });
-  assert.equal(refused.status, 400);
-  assert.equal((await refusal(refused)).error?.code, -32600);
+  assert.equal(refused?.status, 400);
+  assert.equal((await refusal(refused!)).error?.code, -32600);
   assert.equal(read, 0, "no message of it is read");
   assert.equal(factory.built(), 0, "no MCP server is built for it");
+  assert.deepEqual(lines, [refusedRequestLine("too-many-messages", MAX_BATCH_MESSAGES + 1)], "the refusal is logged, without its content");
+});
+
+test("a request whose messages repeat an id is refused before any is read", async (t) => {
+  const factory = slowServerFactory(0);
+  let read = 0;
+  const app = await listen(factory.create, {
+    readArguments: (_tool, args) => {
+      read += 1;
+      return { arguments: args };
+    },
+  });
+  t.after(app.close);
+
+  // Two answers with id 1 could not be told apart, by the client or by the
+  // hook that logs a tool's error under the tool asked for.
+  const batch = echoBatch(3);
+  batch[2].id = 1;
+  let refused: Response | undefined;
+  const lines = await warnings(async () => {
+    refused = await fetch(app.url(MCP_PATH), { method: "POST", headers: MCP_HEADERS, body: JSON.stringify(batch) });
+  });
+  assert.equal(refused?.status, 400);
+  assert.equal((await refusal(refused!)).error?.code, -32600);
+  assert.equal(read, 0, "no message of it is read");
+  assert.equal(factory.built(), 0, "no MCP server is built for it");
+  assert.deepEqual(lines, [refusedRequestLine("repeated-id", 3)]);
+
+  // The same id as a number and as a string are two ids, and a notification
+  // carries none: both are answered as usual.
+  const distinct = [
+    ...echoBatch(1),
+    { jsonrpc: "2.0", id: "1", method: "tools/call", params: { name: "slow-echo", arguments: { value: 7 } } },
+    { jsonrpc: "2.0", method: "notifications/initialized" },
+  ];
+  const answered = await fetch(app.url(MCP_PATH), { method: "POST", headers: MCP_HEADERS, body: JSON.stringify(distinct) });
+  assert.equal(answered.status, 200);
+  const ids = (await rpcMessages(answered)).map(answer => answer.id);
+  assert.equal(ids.length, 2);
+  assert.ok(ids.includes(1) && ids.includes("1"), JSON.stringify(ids));
 });
 
 test("a request of a few JSON-RPC messages is still answered, each one", async (t) => {

@@ -184,6 +184,39 @@ test("callers asking for the same models at the same time share one read, and a 
   assert.equal(requested.length, 2, "the next caller asks again");
 });
 
+test("a reset while a read is on its way leaves the read started after it shared", async (t) => {
+  t.after(restore);
+  resetModelHostsCache();
+  requested.length = 0;
+  // Each request waits until the test answers it.
+  const held: ((response: Response) => void)[] = [];
+  globalThis.fetch = ((input: unknown) => {
+    requested.push(String(input));
+    return new Promise<Response>(answer => held.push(answer));
+  }) as unknown as typeof fetch;
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+  };
+
+  const before = fetchModelHosts([LLAMA.openRouterId]);
+  await settle();
+  resetModelHostsCache();
+  const after = fetchModelHosts([LLAMA.openRouterId]);
+  await settle();
+  assert.equal(requested.length, 2);
+
+  // The read from before the reset fails, so nothing of it is remembered.
+  held[0](new Response("null", { status: 503 }));
+  await assert.rejects(before);
+
+  const later = fetchModelHosts([LLAMA.openRouterId]);
+  await settle();
+  assert.equal(requested.length, 2, "the caller after it shares the read started after the reset");
+
+  held[1](new Response(JSON.stringify({ meta: META, models: [LLAMA] })));
+  assert.equal(await later, await after);
+});
+
 test("nothing to ask is no request, and too many ids is refused before one is made", async (t) => {
   t.after(restore);
   resetModelHostsCache();
