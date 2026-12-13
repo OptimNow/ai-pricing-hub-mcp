@@ -1175,6 +1175,25 @@ and the instructions of the 0.14.2 build are byte-identical to 0.14.1's.
   lookups in `index.ts` against the refusals in front of them. Measured after:
   a miss on a 200-character name costs about 12 ms, and a longer name is
   refused in under a millisecond.
+
+  That figure held for a name of letters. A name of 200 "+" is read as "plus"
+  200 times, about 1,000 characters, and cost 38 ms. Four such names in a call,
+  and ten calls in one request of 9 KB, held the process for 1.5 s (measured
+  on 2026-12-13, before 0.16.4). The query's character pairs were counted again
+  for every run of words of every name. Since 0.16.4 they are counted once per
+  lookup, and a name shorter than the query that cannot reach the threshold
+  (`diceCeiling`) is not weighed at all. The close names found are unchanged
+  for every query: a test holds them to the former weighing. Measured after:
+  3 ms for such a name, 106 ms for the request of 9 KB.
+
+  The free-text filters had no ceiling either: `provider`, `category`,
+  `capability`, `requiredCapability`, `processor`, `useCase` and
+  `instanceType`. Each is compared with every row of a catalogue, and a value
+  of 1 MB held the process for 0.4 s, more outside Latin-1. Since 0.16.4
+  `overlongTextArgument()` (`lib/tool-arguments.ts`) refuses a value over 200
+  characters in the handler, before anything is fetched, naming the argument
+  and never repeating the value. A test reads each tool's input schema and
+  holds every free-text argument to it.
 - **A match could start inside a word.** "o4" answered as Solar Pro 4 with the
   status `unique` ("pr-o 4"), "o1" as Nova Pro 1.0, and "mini" matched every
   Gemini. A match now starts at the start of a word. It may still end inside

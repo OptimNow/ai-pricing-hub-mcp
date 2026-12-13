@@ -308,6 +308,34 @@ export function printableArgumentNames(names: readonly unknown[]): string[] {
     .slice(0, 5);
 }
 
+/**
+ * Most characters a free-text filter may carry (a provider, a category, a
+ * capability, a processor, a use case, an instance name). It is the same
+ * ceiling as a model name (`MAX_MODEL_NAME_LENGTH`, 200), and no value any
+ * catalogue holds comes near it. Each filter is compared with every row of a
+ * catalogue of up to about 1,900 rows, and before 0.16.4 a value of 1 MB held
+ * the one process for a second or more (measured 2026-12-13). Like the name
+ * limit, it is held by the handlers and not by the schemas: a `maxLength`
+ * would change the tools' definitions, and claude.ai would ask its users to
+ * approve them again.
+ */
+export const MAX_TEXT_ARGUMENT_LENGTH = 200;
+
+/** What a tool answers to a free-text argument longer than that, or null when
+ *  every one is within it. Checked before anything is fetched. The message
+ *  names the argument and its length, and never repeats the value. */
+export function overlongTextArgument(args: Record<string, string | undefined>): string | null {
+  for (const [name, value] of Object.entries(args)) {
+    if (typeof value === "string" && value.length > MAX_TEXT_ARGUMENT_LENGTH) {
+      return (
+        `${name} is at most ${MAX_TEXT_ARGUMENT_LENGTH} characters, and the value given has ` +
+        `${value.length.toLocaleString("en-US")}. Nothing was looked up.`
+      );
+    }
+  }
+  return null;
+}
+
 /** The unread argument names a call's `_meta` carries, as `readToolArguments` left them. */
 export function unreadArgumentsOf(extra: unknown): string[] {
   const meta = (extra as { _meta?: Record<string, unknown> } | null | undefined)?._meta;
