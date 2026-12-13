@@ -30,6 +30,39 @@ export const HEALTH_PATH = "/healthz";
  *  sent. */
 export const MAX_BODY_BYTES = 1_000_000;
 
+/** Most JSON-RPC messages one request may carry. A JSON-RPC batch (an array)
+ *  was allowed by the MCP specification of 2025-03-26 and removed in
+ *  2025-06-18; the clients this server is used from send one message per
+ *  request. The SDK's own cap is 100, and it applies after the hooks below have
+ *  read every element: this one applies first, so the work one request starts
+ *  stays a small multiple of one tool call. */
+export const MAX_BATCH_MESSAGES = 10;
+
+/** Why a request was refused before any of its messages was read. */
+export type RefusedRequestReason = "too-many-messages" | "repeated-id";
+
+/** The log line of such a refusal, in the shape of the tool-error lines
+ *  (lib/tool-errors.ts): the reason and how many messages the request carried,
+ *  never a message itself. Exported for the tests. */
+export function refusedRequestLine(reason: RefusedRequestReason, messages: number): string {
+  return JSON.stringify({ event: "request_refused", reason, messages });
+}
+
+/** Whether two requests of one batch carry the same id. Answers are told apart
+ *  by their id alone, by the client and by the hook that logs a tool's error
+ *  (`asked` in `handle`), so such a batch cannot be answered unambiguously. */
+function hasRepeatedId(messages: readonly unknown[]): boolean {
+  const seen = new Set<string | number>();
+  for (const message of messages) {
+    if (message === null || typeof message !== "object") continue;
+    const { method, id } = message as { method?: unknown; id?: unknown };
+    if (typeof method !== "string" || (typeof id !== "string" && typeof id !== "number")) continue;
+    if (seen.has(id)) return true;
+    seen.add(id);
+  }
+  return false;
+}
+
 function sendJson(
   res: ServerResponse,
   status: number,
@@ -163,6 +196,20 @@ async function handle(
   if (!parsed.ok) {
     sendRpcError(res, parsed.status, parsed.code, parsed.message);
     return;
+  }
+
+  if (Array.isArray(parsed.body)) {
+    const messages = parsed.body.length;
+    if (messages > MAX_BATCH_MESSAGES) {
+      console.warn(refusedRequestLine("too-many-messages", messages));
+      sendRpcError(res, 400, -32600, `Invalid Request: a request carries at most ${MAX_BATCH_MESSAGES} JSON-RPC messages.`);
+      return;
+    }
+    if (hasRepeatedId(parsed.body)) {
+      console.warn(refusedRequestLine("repeated-id", messages));
+      sendRpcError(res, 400, -32600, "Invalid Request: two messages of one request carry the same id.");
+      return;
+    }
   }
 
   const asked = prepareToolCalls(parsed.body, hooks);

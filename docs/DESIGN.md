@@ -45,7 +45,17 @@ own stateless pattern, and `lib/http.test.ts` sends eight at once.
 The HTTP surface is three things: `POST /mcp` (and `/mcp/`), `GET /healthz`
 (200, liveness only), and 404 for everything else. `GET` and `DELETE` on `/mcp`
 are 405, as the transport specifies for a server with no SSE stream and no
-sessions. Request bodies over 1 MB are refused with 413.
+sessions. Request bodies over 1 MB are refused with 413, and a request of more
+than 10 JSON-RPC messages (`MAX_BATCH_MESSAGES`), or of two requests with the
+same id, with 400, before any of them is read: batching left the MCP
+specification in 2025-06-18, the clients this server is used from send one
+message per request, and two answers with one id cannot be told apart. Each of
+these two refusals writes one `request_refused` line (the reason and the number
+of messages, never a message), so a client that still batches is seen in the
+logs. Each reader of the site
+shares one request between the callers that ask for the same thing while it is
+on its way (`fetchLLMModels`, `fetchComputeInstances`, `fetchModelHosts`,
+`fetchPriceChanges`, `fetchPriceHistory`), and a failure is not kept.
 
 ### Which half of an answer the model reads (0.12.0, 2026-11-20)
 

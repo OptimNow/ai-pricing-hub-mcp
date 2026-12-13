@@ -245,10 +245,19 @@ export function coercePriceHistory(payload: unknown, id: string): PriceHistory {
 let windowCache: { fetchedAt: number; result: PriceChangesWindow } | null = null;
 const historyCache = new Map<string, { fetchedAt: number; result: PriceHistory }>();
 
+// One read shared between the callers that ask for the same thing while it is
+// on its way, as `fetchLLMModels` does: tool calls arrive in parallel, and the
+// memo above is written only once the site has answered. An entry lives as long
+// as its request (PRICE_CHANGES_TIMEOUT_MS at most), and a failure is not kept.
+let windowInflight: Promise<PriceChangesWindow> | null = null;
+const historyInflight = new Map<string, Promise<PriceHistory>>();
+
 /** Exported for tests. */
 export function resetPriceChangesCache(): void {
   windowCache = null;
   historyCache.clear();
+  windowInflight = null;
+  historyInflight.clear();
 }
 
 async function read<T>(params: Record<string, string> | undefined, coerce: (payload: unknown) => T): Promise<T> {
@@ -271,10 +280,21 @@ async function read<T>(params: Record<string, string> | undefined, coerce: (payl
  *  is never remembered. */
 export async function fetchPriceChanges(): Promise<PriceChangesWindow> {
   if (windowCache && Date.now() - windowCache.fetchedAt < CACHE_TTL_MS) return windowCache.result;
-  const result = await read(undefined, coercePriceChanges);
-  noteSiteSchema("/api/price-changes", result.meta.schemaVersion);
-  windowCache = { fetchedAt: Date.now(), result };
-  return result;
+  if (windowInflight) return windowInflight;
+  const attempt = (async () => {
+    const result = await read(undefined, coercePriceChanges);
+    noteSiteSchema("/api/price-changes", result.meta.schemaVersion);
+    windowCache = { fetchedAt: Date.now(), result };
+    return result;
+  })();
+  windowInflight = attempt;
+  // Settled, it leaves the slot, but only if it is still there: after a reset,
+  // another read may stand in it.
+  const clear = () => {
+    if (windowInflight === attempt) windowInflight = null;
+  };
+  attempt.then(clear, clear);
+  return attempt;
 }
 
 /** One model's quoted price since tracking began, by upstream id. Throws an
@@ -282,14 +302,24 @@ export async function fetchPriceChanges(): Promise<PriceChangesWindow> {
 export async function fetchPriceHistory(id: string): Promise<PriceHistory> {
   const cached = historyCache.get(id);
   if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) return cached.result;
-  const result = await read({ id }, (payload) => coercePriceHistory(payload, id));
-  noteSiteSchema("/api/price-changes", result.meta.schemaVersion);
-  if (historyCache.size >= HISTORY_CACHE_MAX_ENTRIES) {
-    const oldest = historyCache.keys().next().value;
-    if (oldest !== undefined) historyCache.delete(oldest);
-  }
-  historyCache.set(id, { fetchedAt: Date.now(), result });
-  return result;
+  const pending = historyInflight.get(id);
+  if (pending) return pending;
+  const attempt = (async () => {
+    const result = await read({ id }, (payload) => coercePriceHistory(payload, id));
+    noteSiteSchema("/api/price-changes", result.meta.schemaVersion);
+    if (historyCache.size >= HISTORY_CACHE_MAX_ENTRIES) {
+      const oldest = historyCache.keys().next().value;
+      if (oldest !== undefined) historyCache.delete(oldest);
+    }
+    historyCache.set(id, { fetchedAt: Date.now(), result });
+    return result;
+  })();
+  historyInflight.set(id, attempt);
+  const clear = () => {
+    if (historyInflight.get(id) === attempt) historyInflight.delete(id);
+  };
+  attempt.then(clear, clear);
+  return attempt;
 }
 
 /** Why the archive could not be read, in words a reader of the answer can use. */
