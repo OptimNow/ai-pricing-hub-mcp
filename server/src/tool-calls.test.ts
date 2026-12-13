@@ -754,7 +754,7 @@ test("arguments that contradict each other are refused", async () => {
 });
 
 test("a free-text filter longer than any catalogue value is refused, and not repeated", async () => {
-  // Before 0.16.4 a filter had no ceiling but the 1 MB body, and each one is
+  // Before 0.17.0 a filter had no ceiling but the 1 MB body, and each one is
   // compared with every row of a catalogue: a 1 MB `capability` held the one
   // process for 0.4 s, and more for text outside Latin-1 (measured 2026-12-13).
   const long = `Vision${"x".repeat(195)}`;
@@ -804,7 +804,7 @@ test("every free-text argument of every tool is held to a ceiling before it is r
         .sort(),
     ]),
   );
-  // Eleven in 0.16.4, across five tools: the scan reads the schemas it means to.
+  // Eleven in 0.17.0, across five tools: the scan reads the schemas it means to.
   assert.ok([...published.values()].flat().length >= 11, JSON.stringify([...published]));
 
   const source = readFileSync(fileURLToPath(new URL("./index.ts", import.meta.url)), "utf8");

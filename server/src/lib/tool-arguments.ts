@@ -313,7 +313,7 @@ export function printableArgumentNames(names: readonly unknown[]): string[] {
  * capability, a processor, a use case, an instance name). It is the same
  * ceiling as a model name (`MAX_MODEL_NAME_LENGTH`, 200), and no value any
  * catalogue holds comes near it. Each filter is compared with every row of a
- * catalogue of up to about 1,900 rows, and before 0.16.4 a value of 1 MB held
+ * catalogue of up to about 1,900 rows, and before 0.17.0 a value of 1 MB held
  * the one process for a second or more (measured 2026-12-13). Like the name
  * limit, it is held by the handlers and not by the schemas: a `maxLength`
  * would change the tools' definitions, and claude.ai would ask its users to

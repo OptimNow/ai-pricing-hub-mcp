@@ -75,11 +75,11 @@ test("a name that matches nothing costs little to weigh, and finds the close nam
     const started = performance.now();
     for (let i = 0; i < 10; i++) resolveModel(llmModels, query);
     const elapsed = performance.now() - started;
-    // About 30 ms on a laptop; 380 ms before 0.16.4. The margin is for a busy CI runner.
+    // About 30 ms on a laptop; 380 ms before 0.17.0. The margin is for a busy CI runner.
     assert.ok(elapsed < 300, `ten lookups of a ${query.length}-character miss took ${Math.round(elapsed)} ms`);
   }
 
-  // The same close names as the weighing written before 0.16.4, which counted
+  // The same close names as the weighing written before 0.17.0, which counted
   // every run of words of every name: skipping a name that cannot reach the
   // threshold changes what is found for no query, short or long.
   const bigrams = (text: string) => {

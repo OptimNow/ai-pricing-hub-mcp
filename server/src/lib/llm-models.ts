@@ -697,7 +697,7 @@ function dice(query: SimilarityQuery, b: string): number {
  *  query. (A name longer than the query is always weighed: one of its runs may
  *  be as long as the query.) So a query far longer than any name costs one
  *  comparison of lengths per name, where it cost a pass over every run of
- *  words of every name (0.16.4). */
+ *  words of every name (0.17.0). */
 function nameSimilarity(query: SimilarityQuery, name: string, floor = 0): number {
   if (name.length < query.text.length && diceCeiling(query.text.length, name.length) < floor) return 0;
   const words = name.split(" ");

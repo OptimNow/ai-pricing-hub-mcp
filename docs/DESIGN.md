@@ -1179,8 +1179,8 @@ and the instructions of the 0.14.2 build are byte-identical to 0.14.1's.
   That figure held for a name of letters. A name of 200 "+" is read as "plus"
   200 times, about 1,000 characters, and cost 38 ms. Four such names in a call,
   and ten calls in one request of 9 KB, held the process for 1.5 s (measured
-  on 2026-12-13, before 0.16.4). The query's character pairs were counted again
-  for every run of words of every name. Since 0.16.4 they are counted once per
+  on 2026-12-13, before 0.17.0). The query's character pairs were counted again
+  for every run of words of every name. Since 0.17.0 they are counted once per
   lookup, and a name shorter than the query that cannot reach the threshold
   (`diceCeiling`) is not weighed at all. The close names found are unchanged
   for every query: a test holds them to the former weighing. Measured after:
@@ -1189,7 +1189,7 @@ and the instructions of the 0.14.2 build are byte-identical to 0.14.1's.
   The free-text filters had no ceiling either: `provider`, `category`,
   `capability`, `requiredCapability`, `processor`, `useCase` and
   `instanceType`. Each is compared with every row of a catalogue, and a value
-  of 1 MB held the process for 0.4 s, more outside Latin-1. Since 0.16.4
+  of 1 MB held the process for 0.4 s, more outside Latin-1. Since 0.17.0
   `overlongTextArgument()` (`lib/tool-arguments.ts`) refuses a value over 200
   characters in the handler, before anything is fetched, naming the argument
   and never repeating the value. A test reads each tool's input schema and
