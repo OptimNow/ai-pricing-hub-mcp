@@ -18,6 +18,16 @@ name: Refresh fallback snapshots
 # week. A refusal still ends the run red, after whatever the other produced has
 # landed, because a snapshot that could not be taken is worth a look.
 #
+# A COMPUTE REFUSAL OF THE MOMENT IS TRIED AGAIN. The compute script exits 2
+# when the same run later may succeed: the site did not answer, or could not
+# read a provider live. Azure answering the site 429 failed this job on
+# 2026-11-16 and on 2026-12-14, the second time for about 50 minutes, and both
+# weeks were saved by a run started by hand. The step now waits 30 minutes and
+# tries again, three times at most (1 h 30), before it gives up as before. Any
+# other refusal (exit 1) is not retried. The cost is a runner that waits, free
+# on a public repository, and a longer window in which master can move under
+# the job: the push is then refused and the pull request route below applies.
+#
 # Then the three commands of ci.yml's `check` job (typecheck, tests, build) run
 # on the refreshed file, in this job. A refresh that brings in something the
 # tests reject (a capability string nobody mapped, for one) stops here: nothing
@@ -75,7 +85,8 @@ jobs:
   refresh:
     if: github.repository == 'OptimNow/ai-pricing-hub-mcp'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Three waits of 30 minutes for the compute snapshot, plus the run itself.
+    timeout-minutes: 120
     steps:
       # Pinned to commits, as in ci.yml (its head says why).
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -95,10 +106,27 @@ jobs:
         continue-on-error: true
         run: npm run refresh-fallback
 
+      # Exit 2 is a refusal of the moment (head of this file): wait, try again.
       - name: Refresh the compute snapshot
         id: compute
         continue-on-error: true
-        run: npm run refresh-compute-fallback
+        env:
+          RETRIES: 3
+          RETRY_WAIT_SECONDS: 1800
+        run: |
+          attempt=1
+          while :; do
+            code=0
+            npm run refresh-compute-fallback || code=$?
+            if [ "$code" -ne 2 ] || [ "$attempt" -gt "$RETRIES" ]; then break; fi
+            echo "::notice title=Compute snapshot refused for now::Attempt $attempt of $((RETRIES + 1)). Trying again in $((RETRY_WAIT_SECONDS / 60)) minutes."
+            sleep "$RETRY_WAIT_SECONDS"
+            attempt=$((attempt + 1))
+          done
+          if [ "$code" -eq 2 ]; then
+            echo "::error title=Compute snapshot still refused::$attempt attempts, $((RETRY_WAIT_SECONDS / 60)) minutes apart, all refused for now. Run the job again by hand once the site reads every provider live."
+          fi
+          exit "$code"
 
       - name: Did anything move?
         id: changes

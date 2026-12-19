@@ -161,6 +161,14 @@ What the job guarantees, and what it does not:
 - The two scripts keep their own refusals (site down, site on its fallback, a provider
   lost, a collapsed catalogue). One that refuses does not cost the other its week, and
   still ends the run red once the other has landed.
+- A compute refusal of the moment is tried again. The compute script exits 2 when the
+  same run later may succeed (the site did not answer, answered 429 or 5xx, or could not
+  read a provider live) and 1 otherwise; the step waits 30 minutes and tries again,
+  three times at most. Azure answering the site 429 failed the job on 2026-11-16 and
+  2026-12-14, the second time for about 50 minutes, and both weeks needed a run started
+  by hand. A longer job is a longer window for `master` to move under it: the push is
+  then refused and the pull request route applies. `workflows.test.ts` and
+  `refresh-compute-fallback.test.ts` hold the loop and the exit codes.
 - A refresh the tests reject (a capability string nobody mapped) stops before any
   push: that one needs a human.
 - 19 of the 137 compute rows exist only in the site's static catalogue, in its private
