@@ -4,8 +4,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /**
- * What the deploy, rollback and daily checks promise, held where an edit to a
- * workflow would break it. The registry and release rules are in
+ * What the deploy, rollback, daily and weekly refresh jobs promise, held where
+ * an edit to a workflow would break it. The registry and release rules are in
  * publish-workflow.test.ts.
  */
 const dir = fileURLToPath(new URL("../../.github/workflows/", import.meta.url));
@@ -96,4 +96,22 @@ test("the daily check opens an issue for a defect, never for an outage of the si
   assert.match(daily, /Close the issue once the connector passes[\s\S]*?if: steps\.check\.outputs\.exit_code == '0'/);
   assert.match(daily, /^ {2}issues: write$/m);
   assert.doesNotMatch(daily, /contents: write|id-token: write|secrets\./);
+});
+
+test("the weekly refresh tries a compute refusal of the moment again, and only that one", () => {
+  // Exit 2 of the compute script (the site not answering, a provider not read
+  // live) is retried; exit 1 is not. scripts/refresh-compute-fallback.mjs's
+  // codes are held by refresh-compute-fallback.test.ts.
+  const refresh = read("refresh-fallback.yml");
+  const step = refresh.slice(refresh.indexOf("- name: Refresh the compute snapshot"), refresh.indexOf("- name: Did anything move?"));
+  assert.match(step, /continue-on-error: true/, "a compute refusal would stop the model snapshot from landing");
+  assert.match(step, /npm run refresh-compute-fallback \|\| code=\$\?/);
+  assert.match(step, /if \[ "\$code" -ne 2 \] \|\| \[ "\$attempt" -gt "\$RETRIES" \]; then break; fi/);
+  assert.match(step, /sleep "\$RETRY_WAIT_SECONDS"[\s\S]*exit "\$code"/);
+  const retries = Number(/RETRIES: (\d+)/.exec(step)?.[1]);
+  const wait = Number(/RETRY_WAIT_SECONDS: (\d+)/.exec(step)?.[1]);
+  const timeout = Number(/timeout-minutes: (\d+)/.exec(refresh)?.[1]);
+  assert.ok(retries >= 1 && wait > 0, "the compute step no longer waits and tries again");
+  // The waits fit in the job, with a quarter of an hour left for the run itself.
+  assert.ok(timeout * 60 >= retries * wait + 15 * 60, `timeout-minutes ${timeout} leaves no room for ${retries} waits of ${wait} s`);
 });

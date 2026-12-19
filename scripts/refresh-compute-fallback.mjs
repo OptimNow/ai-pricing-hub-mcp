@@ -24,6 +24,13 @@
 // one matters most: such an answer holds the site's own static rows in place
 // of the provider's catalogue, and a snapshot of it would date old figures as
 // today's.
+//
+// Exit codes: 0 written (or nothing moved), 2 refused for now, 1 refused. A
+// refusal for now is one that the same run half an hour later may not meet: the
+// site did not answer, answered HTTP 429 or 5xx, or could not read a provider
+// live (Azure answering the site 429 failed the weekly job on 2026-11-16 and
+// 2026-12-14, the second time for about 50 minutes). refresh-fallback.yml
+// tries those again; anything else exits 1 and waits for a human.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -50,23 +57,35 @@ const DATA_FILE = join(repoRoot, "server", "src", "data", "pricing-data.ts");
 const ROW = /^(\s*)\{ provider: "([^"]+)", instanceType: "([^"]+)", os: "Linux", .*\},\s*$/;
 
 const key = (row) => `${row.provider}|${row.instanceType}`;
-const fail = (message) => {
+const fail = (message, code = 1) => {
   console.error(`${message} Nothing was written.`);
-  process.exit(1);
+  process.exit(code);
 };
+/** Exit 2: the same run later may succeed. */
+const failForNow = (message) => fail(message, 2);
+const reason = (error) => (error instanceof Error ? error.message : String(error));
+/** A fetch that ran out of time, before or during the body. */
+const timedOut = (error) => error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
 
 // ── The live catalogue ──────────────────────────────────────────────
 
-let payload;
+let response;
 try {
-  const response = await fetch(API_URL, {
+  response = await fetch(API_URL, {
     headers: { Accept: "application/json" },
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
-  if (!response.ok) fail(`${API_URL} returned HTTP ${response.status}.`);
+} catch (error) {
+  failForNow(`${API_URL} could not be read: ${reason(error)}.`);
+}
+if (response.status === 429 || response.status >= 500) failForNow(`${API_URL} returned HTTP ${response.status}.`);
+if (!response.ok) fail(`${API_URL} returned HTTP ${response.status}.`);
+let payload;
+try {
   payload = await response.json();
 } catch (error) {
-  fail(`${API_URL} could not be read: ${error instanceof Error ? error.message : String(error)}.`);
+  if (timedOut(error)) failForNow(`${API_URL} could not be read in time: ${reason(error)}.`);
+  fail(`${API_URL} did not answer JSON: ${reason(error)}.`);
 }
 
 const { instances, meta } = payload ?? {};
@@ -75,8 +94,12 @@ if (meta.region !== "us-east") {
   fail(`The answer is for region "${meta.region}". These rows are US East list prices: the snapshot has no region dimension.`);
 }
 const counts = meta.liveProviders;
-if (!counts || typeof counts.live !== "number" || counts.live < counts.expected) {
-  fail(
+// No count is a change of the site's answer, not a refusal of the moment.
+if (!counts || typeof counts.live !== "number" || typeof counts.expected !== "number") {
+  fail(`The answer carries no meta.liveProviders count, so whether every provider was read live cannot be told.`);
+}
+if (counts.live < counts.expected) {
+  failForNow(
     `The site could not read every provider live on this answer (${counts?.live ?? "?"} of ${counts?.expected ?? "?"}` +
       `${Array.isArray(meta.errors) ? `: ${meta.errors.join("; ")}` : ""}). Its rows for that provider are its own static ` +
       `sample, not today's prices. Run again in half an hour.`,
