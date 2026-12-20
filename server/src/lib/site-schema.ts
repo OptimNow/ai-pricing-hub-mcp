@@ -26,7 +26,12 @@
  * been read and either carried here or decided against.
  */
 export const SYNCED_SITE_SCHEMAS = {
-  "/api/llm-models": "2.9",
+  // 2.10 (site, 2026-12-20): `meta.priceHolds` and `meta.priceHoldsAsOf`, the
+  // prices the site's daily check holds out of its archive until verified.
+  // Read and not carried yet, on the owner's decision of 2026-12-20: a label in
+  // the tools changes their definitions (1b in CLAUDE.md), so it waits for the
+  // quarterly release that groups definition changes. Nothing on the rows moved.
+  "/api/llm-models": "2.10",
   "/api/pricing": "1.3",
   "/api/model-hosts": "1.0",
   "/api/price-changes": "1.0",
