@@ -5,6 +5,10 @@
 **Repo:** github.com/OptimNow/ai-pricing-hub-mcp (public, MIT)
 **Deployed:** https://optimtoken-mcp.optimnow.io/mcp (Fly.io app ai-pricing-hub-mcp). A push to `master` deploys it once CI passes (`.github/workflows/ci.yml`), so merging a pull request is a production release. Before that, the `check` job starts the build of every pull request and calls it with `scripts/check-connector.mjs`. The deploy job then checks what the live server serves with the same script, and only then does the same run publish `server.json` to the MCP registry when its version is new there, and a published version can never be edited: a pull request that bumps the version decides what the registry shows for it. It also creates the tag and the GitHub release `v<version>` for a version that has none. To go back to a release, run `deploy-tag.yml` with its tag, not `fly deploy` by hand. `production-check.yml` calls the published connector every morning and opens a `connector-check` issue when it answers wrongly. A release that changes a tool's description, schema or text is reported in the directory portal afterwards (`docs/claude-directory-listing.md`, "Keeping the listing current").
 
+## Release rule (owner's decision, 2026-12-20)
+
+Between quarterly releases, a pull request here fixes a bug, a security issue or a wrong answer, and nothing else. A new tool, a new field, a changed description, schema or tool text, and any other change to a tool's definition (rule 1b) wait for the quarterly release, which groups them so that users approve once, the probe battery runs once and the directory portal hears of them once. The site's schema can move between releases: read the change and move `SYNCED_SITE_SCHEMAS` without carrying anything, as for 2.10 (`meta.priceHolds`, carried at the next quarterly release). Ask the owner before starting work that does not fit this rule.
+
 ## Commits and pull requests
 
 Do not add `Co-Authored-By`, `Claude-Session` or "Generated with Claude Code" lines to commit messages or pull request descriptions.
