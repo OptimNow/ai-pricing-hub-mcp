@@ -1,0 +1,32 @@
+# Monthly updates of the GitHub Actions used by the workflows, on the settings
+# of OptimNow/ai-pricing-hub (owner's decision, 2026-12-26).
+#
+# `npm` is left out on purpose: between quarterly releases this repository
+# takes fixes only (CLAUDE.md, "Release rule"). Security updates need no entry
+# here: they are a repository setting and keep arriving without one.
+#
+# Minor and patch updates come as one pull request, which
+# dependabot-automerge.yml approves and queues once `check` passes. A major
+# matches no group, so it opens a pull request of its own and waits for a human.
+#
+# `cooldown`: a version is not proposed until 7 days after its release. It
+# applies to version updates only, never to security updates.
+#
+# Runs on the first of the month at 07:00 UTC.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      time: "07:00"
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      actions-minor-and-patch:
+        update-types:
+          - minor
+          - patch
